@@ -282,11 +282,32 @@ if(APPLE)
     list(APPEND SPECTR_NATIVE_SOURCES src/ui/host_view_first_mouse_mac.mm)
 endif()
 
-# Shipping Spectr is a native cutover consumer. Requiring the dedicated target
-# makes an older compatibility SDK fail during configure instead of silently
-# selecting a less capable rendering surface.
+# The legacy native view (Pulp::view-native) hosts the native editor and the
+# fixtures that drive it. A Vellum-hosted build does not need it: the editor is
+# the Vellum package, and a Pulp built with Vellum as its UI provider defines no
+# Pulp::view-native at all. SPECTR_LEGACY_NATIVE_VIEW selects whether this build
+# also compiles the legacy fixtures; it defaults to ON only while the resolved
+# SDK still exports the target, so a Vellum build against a Vellum-only SDK
+# configures without it. A non-Vellum build still requires the target and fails
+# during configure rather than silently selecting a less capable surface.
 if(TARGET Pulp::view-native)
+    set(_spectr_legacy_native_view_default ON)
+else()
+    set(_spectr_legacy_native_view_default OFF)
+endif()
+option(SPECTR_LEGACY_NATIVE_VIEW
+    "Build the legacy native-view editor fixtures (requires Pulp::view-native)"
+    ${_spectr_legacy_native_view_default})
+if(SPECTR_LEGACY_NATIVE_VIEW AND NOT TARGET Pulp::view-native)
+    message(FATAL_ERROR
+        "SPECTR_LEGACY_NATIVE_VIEW=ON but the resolved Pulp SDK exports no "
+        "Pulp::view-native target; refusing the legacy view fallback")
+endif()
+if(SPECTR_LEGACY_NATIVE_VIEW)
     set(SPECTR_NATIVE_VIEW_TARGET Pulp::view-native)
+elseif(SPECTR_VELLUM_EDITOR_PACKAGE)
+    set(SPECTR_NATIVE_VIEW_TARGET)
+    message(STATUS "Spectr: Vellum-hosted editor without the legacy native view")
 else()
     message(FATAL_ERROR
         "Resolved Pulp SDK exports no Pulp::view-native target; refusing the legacy view fallback")
@@ -1626,15 +1647,17 @@ endif()
 
 set(_spectr_reference_core ${SPECTR_NATIVE_CORE_TARGET})
 if(SPECTR_VELLUM_EDITOR_PACKAGE)
-    # These reference fixtures exercise the Pulp ViewBridge and its
-    # screenshot APIs. Build the same sources with the reference backend.
-    add_library(Spectr-pulp-reference-core OBJECT ${SPECTR_NATIVE_SOURCES})
-    target_include_directories(Spectr-pulp-reference-core PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(Spectr-pulp-reference-core PUBLIC
-        Pulp::format ${SPECTR_NATIVE_VIEW_TARGET} spectr_native_assets)
-    spectr_configure_native_target(Spectr-pulp-reference-core)
-    set(_spectr_reference_core Spectr-pulp-reference-core)
+    if(SPECTR_LEGACY_NATIVE_VIEW)
+        # These reference fixtures exercise the Pulp ViewBridge and its
+        # screenshot APIs. Build the same sources with the reference backend.
+        add_library(Spectr-pulp-reference-core OBJECT ${SPECTR_NATIVE_SOURCES})
+        target_include_directories(Spectr-pulp-reference-core PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+        target_link_libraries(Spectr-pulp-reference-core PUBLIC
+            Pulp::format ${SPECTR_NATIVE_VIEW_TARGET} spectr_native_assets)
+        spectr_configure_native_target(Spectr-pulp-reference-core)
+        set(_spectr_reference_core Spectr-pulp-reference-core)
+    endif()
 
     add_executable(Spectr-vellum-editor-test
         test/test_editor_open.cpp
@@ -1655,6 +1678,7 @@ if(SPECTR_VELLUM_EDITOR_PACKAGE)
         PROPERTIES RESOURCE_LOCK spectr_native_materialized_editor SKIP_RETURN_CODE 4)
 endif()
 
+if(SPECTR_LEGACY_NATIVE_VIEW)
 add_executable(Spectr-native-n1-test
     test/test_native_n1.cpp
     test/test_native_state_parity.cpp
@@ -1682,6 +1706,7 @@ if(APPLE)
     catch_discover_tests(Spectr-native-host-click-test
         PROPERTIES RESOURCE_LOCK spectr_native_materialized_editor
                    SKIP_RETURN_CODE 4)
+endif()
 endif()
 
 # The product icon must actually arrive in all four shipped bundles. The
@@ -1725,6 +1750,7 @@ endif()
 # so a browser screenshot cannot review that surface. This mounts the real
 # materialized runtime through Processor::create_view() and rasterises it with
 # Skia (offscreen Dawn+Skia by default, CPU Skia raster on request).
+if(SPECTR_LEGACY_NATIVE_VIEW)
 add_executable(Spectr-native-shot
     tools/native_shot.cpp
 )
@@ -1740,6 +1766,7 @@ if(Python3_Interpreter_FOUND)
             --output=${CMAKE_CURRENT_BINARY_DIR}/Spectr-native-shot.sha256
         BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/Spectr-native-shot.sha256
         VERBATIM)
+endif()
 endif()
 
 # The joined parity receipt is intentionally a small, dependency-light
@@ -1790,6 +1817,8 @@ endif()
 # SKIP_RETURN_CODE below) rather than a bare FAIL indistinguishable from a
 # real regression -- and CTest reports a SKIP as "Not Run", never "Passed",
 # so a SKIP can never be misread as a PASS.
+# These cases drive the legacy native view through Spectr-native-shot.
+if(SPECTR_LEGACY_NATIVE_VIEW)
 add_test(NAME Spectr-native-shot
     COMMAND $<TARGET_FILE:Spectr-native-shot>
         --out=${CMAKE_CURRENT_BINARY_DIR}/spectr-native-shots)
@@ -2340,6 +2369,7 @@ set_tests_properties(Spectr-band-menu-items-negative-control PROPERTIES
     TIMEOUT 900
     SKIP_RETURN_CODE 77
     RESOURCE_LOCK spectr_native_materialized_editor)
+endif()
 
 # Status overlay (section 5): the overlay must sit where the design puts it,
 # track a live drag, and then dismiss itself. The last of those is a TIME

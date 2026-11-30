@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <numbers>
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
@@ -105,6 +108,17 @@ struct GpuEditor {
         REQUIRE(gpu->present_first_frame());
         const auto png = gpu->capture_back_buffer_png();
         REQUIRE_FALSE(png.empty());
+        // SPECTR_VELLUM_CAPTURE_DIR keeps each capture for review by eye. The
+        // checks below never read it back.
+        if (const char* dir = std::getenv("SPECTR_VELLUM_CAPTURE_DIR")) {
+            static int serial = 0;
+            const std::string path = std::string(dir) + "/spectr-vellum-editor-" +
+                                     std::to_string(serial++) + ".png";
+            if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
+                std::fwrite(png.data(), 1, png.size(), f);
+                std::fclose(f);
+            }
+        }
         auto pixels = decode_png(png);
         REQUIRE_FALSE(pixels.rgba.empty());
         return pixels;
