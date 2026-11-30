@@ -26,6 +26,7 @@
 #include "vellum_editor_harness.hpp"
 #include "spectr_native_assets_data.hpp"
 #include <choc/text/choc_JSON.h>
+#include <vellum/view/layout_snapshot.hpp>
 #include <vellum/view/widget_bridge.hpp>
 #pragma push_macro("PULP_VIEW_HAS_AUDIO_WIDGETS")
 #undef PULP_VIEW_HAS_AUDIO_WIDGETS
@@ -33,6 +34,7 @@
 #pragma pop_macro("PULP_VIEW_HAS_AUDIO_WIDGETS")
 #else
 #include <pulp/view/frame_clock.hpp>
+#include <pulp/view/layout_snapshot.hpp>
 #include <pulp/view/scripted_ui.hpp>
 #include <pulp/view/widget_bridge.hpp>
 #include <pulp/view/widgets.hpp>
@@ -408,3 +410,66 @@ TEST_CASE("Vellum factory mounts Spectr's authored editor and exposes its comman
         "document.querySelector('[data-spectr-mix]').getAttribute('aria-valuenow')") == "37");
 }
 #endif
+
+// The header's zoom readout and the CPU/GPU mode chip are two separate
+// elements that share the header's right edge; the chip is pinned to it, the
+// readout is laid out from the left. The readout's painted text must not run
+// under the chip. Both editors host the same authored document, so the same
+// check runs against each.
+TEST_CASE("the header zoom readout stays clear of the mode chip", "[editor-open][header]") {
+    EditorHarness h;
+    h.open_view();
+    for (int frame = 0; frame < 20; ++frame) h.frame();
+    const auto snapshot = spectr::editor_view::dump_layout_tree(*h.root);
+    const auto tree = choc::json::parse(snapshot);
+    REQUIRE(tree.isObject());
+
+    struct Box { double x = 0, y = 0, w = 0, h = 0; };
+    const auto read_box = [](const choc::value::ValueView& rect) {
+        const auto num = [&](const char* key) {
+            const auto& v = rect[key];
+            return v.isInt() ? double(v.getInt64()) : v.getFloat64();
+        };
+        return Box{num("x"), num("y"), num("w"), num("h")};
+    };
+    const auto contains = [](const Box& outer, const Box& inner) {
+        return outer.x <= inner.x && outer.y <= inner.y
+            && outer.x + outer.w >= inner.x + inner.w
+            && outer.y + outer.h >= inner.y + inner.h;
+    };
+
+    constexpr double kHeaderBottom = 60.0;
+    std::optional<Box> readout, caption;
+    const auto& nodes = tree["nodes"];
+    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+        const auto& boxes = nodes[i]["measured_text_boxes"];
+        for (std::uint32_t b = 0; b < boxes.size(); ++b) {
+            const std::string text = boxes[b]["text"].toString();
+            const auto rect = read_box(boxes[b]["rect"]);
+            if (rect.y > kHeaderBottom) continue;
+            if (!readout && text.size() >= 4 && text.compare(text.size() - 4, 4, "ZOOM") == 0)
+                readout = rect;
+            if (!caption && (text == "CPU" || text == "GPU")) caption = rect;
+        }
+    }
+    REQUIRE(readout.has_value());
+    REQUIRE(caption.has_value());
+
+    std::optional<Box> chip;
+    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+        if (nodes[i]["kind"].toString() != "View") continue;
+        const auto rect = read_box(nodes[i]["rect"]);
+        if (rect.y >= kHeaderBottom || rect.w >= 160 || !contains(rect, *caption)) continue;
+        if (!chip || rect.w * rect.h < chip->w * chip->h) chip = rect;
+    }
+    REQUIRE(chip.has_value());
+
+    const auto gap = chip->x - (readout->x + readout->w);
+    INFO("zoom text ends at " << readout->x + readout->w << ", chip starts at " << chip->x);
+    CHECK(gap >= 2.0);
+
+    // Control: the same comparison must see an overlap when the readout is
+    // moved under the chip.
+    const auto planted_gap = chip->x - (readout->x + 40.0 + readout->w);
+    CHECK(planted_gap < 2.0);
+}
