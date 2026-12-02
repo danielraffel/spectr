@@ -25,8 +25,25 @@
 #include "spectr/level_controls.hpp"
 #include "spectr/auto_gain_material.hpp"
 #include <pulp/runtime/triple_buffer.hpp>
+// PULP_FORMAT_LEGACY_VIEW is 0 in an SDK whose UI comes from Vellum: Pulp's
+// view layer is not there, so the A/B snapshot lives in the Vellum components
+// package and the visualization types in the data plane, and Processor has no
+// create_view() editor seam. An SDK older than the macro has Pulp's view.
+#if __has_include(<pulp/format/legacy_view.hpp>)
+#include <pulp/format/legacy_view.hpp>
+#endif
+#if !defined(PULP_FORMAT_LEGACY_VIEW) || PULP_FORMAT_LEGACY_VIEW
+#define SPECTR_PULP_LEGACY_VIEW 1
+#else
+#define SPECTR_PULP_LEGACY_VIEW 0
+#endif
+#if SPECTR_PULP_LEGACY_VIEW
 #include <pulp/view/ab_compare.hpp>
 #include <pulp/view/visualization_bridge.hpp>
+#else
+#include <pulp/dataplane/visualization_bridge.hpp>
+#include <pulp/vellum_components/ab_compare.hpp>
+#endif
 #include <array>
 
 // The build defines this from CMake's PROJECT_VERSION. A translation unit
@@ -85,6 +102,28 @@
 #endif
 
 namespace spectr {
+
+/// The SDK types Spectr names whose home depends on where the SDK's UI comes
+/// from (see the includes above).
+namespace pulp_ui {
+#if SPECTR_PULP_LEGACY_VIEW
+using pulp::view::ABCompare;
+using pulp::view::VisualizationBacklogPolicy;
+using pulp::view::ValueChannelSet;
+using pulp::view::SpectrumData;
+using pulp::view::VisualizationBridge;
+using pulp::view::VisualizationConfig;
+using pulp::view::WaveformData;
+#else
+using pulp::dataplane::SpectrumData;
+using pulp::dataplane::VisualizationBacklogPolicy;
+using pulp::dataplane::ValueChannelSet;
+using pulp::dataplane::VisualizationBridge;
+using pulp::dataplane::VisualizationConfig;
+using pulp::dataplane::WaveformData;
+using pulp::vellum_components::ABCompare;
+#endif
+} // namespace pulp_ui
 
 namespace detail {
 /// Parameter-sync tasks handed to a worker and not yet applied, summed over
@@ -450,7 +489,7 @@ inline constexpr int kAnalyzerCaptureFrames = 4 * kAnalyzerFftSize;
 /// and the published spectrum trails the newest audio by under one hop, rather
 /// than a poll analyzing a bounded slice and a slow UI tick leaving the rest
 /// queued until the capture buffer overflows and blanks the spectrum.
-[[nodiscard]] pulp::view::VisualizationConfig
+[[nodiscard]] pulp_ui::VisualizationConfig
 analyzer_config(double sample_rate, int num_channels) noexcept;
 
 static_assert(kSpectralFftSize >= pulp::signal::kSpectralFrameEngineMinimumFftSize
@@ -461,7 +500,7 @@ static_assert(kSpectralFftSize >= pulp::signal::kSpectralFrameEngineMinimumFftSi
               && kSpectralAnalysisHop <= kSpectralFftSize / 2,
               "Spectr build selected unsupported Pulp spectral geometry");
 static_assert(kAnalyzerFftSize / 2 + 1
-                  <= pulp::view::SpectrumData::kMaxBins,
+                  <= pulp_ui::SpectrumData::kMaxBins,
               "Spectr analyzer geometry exceeds Pulp spectrum capacity");
 
 enum ParamIDs : pulp::state::ParamID {
@@ -505,6 +544,7 @@ inline pulp::format::PluginDescriptor make_descriptor() {
         },
     };
 }
+
 
 /// Top-level Spectr plugin. Owns the product state and Pulp's reusable
 /// streaming spectral-mask processor.
@@ -719,7 +759,9 @@ public:
     static constexpr int kPluginStateVersion = 4;
 
     // ── Editor view ────────────────────────────────────────────────────
+#if SPECTR_PULP_LEGACY_VIEW
     std::unique_ptr<pulp::view::View> create_view() override;
+#endif
 #if defined(SPECTR_NATIVE_EDITOR)
     /// The materialized editor's runtime, design and help scripts and its
     /// captured document, byte-identical to what an open evaluates.
@@ -733,9 +775,11 @@ public:
     std::optional<std::uint32_t> editor_background() const override {
         return kEditorBackgroundRgb;
     }
+#if SPECTR_PULP_LEGACY_VIEW
     void on_view_opened(pulp::view::View& view) override;
     void on_view_resized(pulp::view::View& view, uint32_t w, uint32_t h) override;
     void on_view_closed(pulp::view::View& view) override;
+#endif
 #if defined(SPECTR_NATIVE_EDITOR)
 #if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
     editor_view::ScriptedUiSession* native_scripted_ui() { return native_scripted_ui_.get(); }
@@ -952,7 +996,7 @@ public:
     /// Accessor for the StateStore-level ABCompare. Lazily constructed
     /// the first time it's requested (after define_parameters has wired
     /// the store). Returns nullptr if the store isn't available yet.
-    pulp::view::ABCompare* ab_compare() noexcept;
+    pulp_ui::ABCompare* ab_compare() noexcept;
 
     // ── Host parameter surface sync (spectr#34) ──────────────────────────
     //
@@ -1087,8 +1131,8 @@ public:
     // thread through VisualizationBridge's TripleBuffers. UI/tests read
     // via these accessors; the reads are lock-free and always see the
     // latest complete frame.
-    pulp::view::VisualizationBridge& bridge() noexcept { return bridge_; }
-    const pulp::view::SpectrumData& read_spectrum() { return bridge_.read_spectrum(); }
+    pulp_ui::VisualizationBridge& bridge() noexcept { return bridge_; }
+    const pulp_ui::SpectrumData& read_spectrum() { return bridge_.read_spectrum(); }
     /// Analyze everything captured since the last call. One poll suffices:
     /// the bridge runs the latest_window backlog policy (see analyzer_config).
     /// UI thread only, like every other bridge read.
@@ -1096,7 +1140,7 @@ public:
     /// Publish the finished block's per-channel RMS and peak to the editor's
     /// audio display feed. Real-time safe: no allocation, no locks.
     void publish_output_meters(const pulp::audio::BufferView<float>& output) noexcept;
-    const pulp::view::WaveformData& read_waveform() { return bridge_.read_waveform(); }
+    const pulp_ui::WaveformData& read_waveform() { return bridge_.read_waveform(); }
     const pulp::signal::MultiChannelMeterData& read_meter() { return bridge_.read_meter(); }
 
 #if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
@@ -1106,7 +1150,7 @@ public:
     const pulp::vellum_audio::AudioDisplayProvider* audio_display_provider() const noexcept {
         return audio_display_provider_.get();
     }
-    pulp::view::ValueChannelSet* value_channels() override { return &value_channels_; }
+    pulp_ui::ValueChannelSet* value_channels() override { return &value_channels_; }
 #endif
 
     /// One UI-thread reading of the level Spectr handed the host.
@@ -1493,10 +1537,10 @@ private:
     std::array<const float*, kMaximumChannels> input_channels_{};
     std::array<float*, kMaximumChannels>       output_channels_{};
 
-    pulp::view::VisualizationBridge       bridge_{};
+    pulp_ui::VisualizationBridge          bridge_{};
 #if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
     std::unique_ptr<pulp::vellum_audio::AudioDisplayProvider> audio_display_provider_{};
-    pulp::view::ValueChannelSet value_channels_{};
+    pulp_ui::ValueChannelSet value_channels_{};
     pulp::dataplane::MeterSource* output_meter_ = nullptr;
     pulp::dataplane::VectorSource* analyzer_vector_ = nullptr;
     std::array<float, kAnalyzerDisplayBins> analyzer_display_bins_{};
@@ -1507,7 +1551,7 @@ private:
     std::uint32_t audio_display_sequence_ = 0;
     SnapshotBank                          snapshots_{};
     PatternLibrary                        patterns_{};
-    std::unique_ptr<pulp::view::ABCompare> ab_{};
+    std::unique_ptr<pulp_ui::ABCompare> ab_{};
     EditorAuthority                       editor_authority_;
 
     // ── spectr#34 parameter-surface sync state ───────────────────────────

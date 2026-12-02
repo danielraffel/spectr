@@ -368,7 +368,7 @@ void Spectr::define_parameters(pulp::state::StateStore& store) {
     // Wire ABCompare now that the store reference is live. Keeps the
     // StateStore-side A/B under pulp::view::ABCompare and the band-field
     // side under SnapshotBank — UI drives both together.
-    ab_ = std::make_unique<pulp::view::ABCompare>(&store);
+    ab_ = std::make_unique<pulp_ui::ABCompare>(&store);
 }
 
 // ── Snapshot A/B (Milestone 8) ─────────────────────────────────────────
@@ -660,7 +660,7 @@ void Spectr::publish_processing_state_() noexcept {
     last_published_layout_valid_ = true;
 }
 
-pulp::view::ABCompare* Spectr::ab_compare() noexcept {
+pulp_ui::ABCompare* Spectr::ab_compare() noexcept {
     // Constructed in define_parameters once the StateStore reference is
     // live. Callers that invoke this before define_parameters get a
     // nullptr — don't dereference without checking.
@@ -1544,6 +1544,7 @@ void Spectr::preroll_surviving_hold_() {
     freeze_source_.clear_history();
 }
 
+#if SPECTR_PULP_LEGACY_VIEW
 std::unique_ptr<pulp::view::View> Spectr::create_view() {
 #if defined(SPECTR_AAX_HEADLESS) || defined(SPECTR_VELLUM_EDITOR_PACKAGE)
     // AAX discovery and audio instantiation must not load the native view
@@ -1565,10 +1566,13 @@ std::unique_ptr<pulp::view::View> Spectr::create_view() {
 #endif
 }
 
+#endif
+
 pulp::format::ViewSize Spectr::view_size() const {
     return make_editor_view_size<pulp::format::ViewSize>();
 }
 
+#if SPECTR_PULP_LEGACY_VIEW
 void Spectr::on_view_opened(pulp::view::View& view) {
 #if defined(SPECTR_AAX_HEADLESS) || defined(SPECTR_VELLUM_EDITOR_PACKAGE)
     (void)view;
@@ -1594,6 +1598,8 @@ void Spectr::on_view_resized(pulp::view::View& view, uint32_t w, uint32_t h) {
     }
 #endif
 }
+
+#endif
 
 #if defined(SPECTR_NATIVE_EDITOR)
 void Spectr::resize_native_editor_(editor_view::View& view, uint32_t w, uint32_t h) {
@@ -1679,6 +1685,7 @@ void Spectr::publish_native_layout_(std::uint32_t w, std::uint32_t h) {
 // off, i.e. exactly when it would have been reached.
 #endif
 
+#if SPECTR_PULP_LEGACY_VIEW
 void Spectr::on_view_closed(pulp::view::View& view) {
 #if defined(SPECTR_AAX_HEADLESS) || defined(SPECTR_VELLUM_EDITOR_PACKAGE)
     (void)view;
@@ -1691,9 +1698,11 @@ void Spectr::on_view_closed(pulp::view::View& view) {
 #endif
 }
 
-pulp::view::VisualizationConfig analyzer_config(double sample_rate,
+#endif
+
+pulp_ui::VisualizationConfig analyzer_config(double sample_rate,
                                                 int num_channels) noexcept {
-    pulp::view::VisualizationConfig c;
+    pulp_ui::VisualizationConfig c;
     c.fft_size         = kAnalyzerFftSize;
     c.hop_size         = kAnalyzerAnalysisHop;
     c.window           = pulp::signal::WindowFunction::Type::hann;
@@ -1702,7 +1711,7 @@ pulp::view::VisualizationConfig analyzer_config(double sample_rate,
     c.capture_waveform = true;
     c.waveform_length  = 1024;
     c.capture_buffer_frames = kAnalyzerCaptureFrames;
-    c.backlog_policy = pulp::view::VisualizationBacklogPolicy::latest_window;
+    c.backlog_policy = pulp_ui::VisualizationBacklogPolicy::latest_window;
     return c;
 }
 

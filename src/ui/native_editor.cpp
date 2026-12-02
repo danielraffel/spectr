@@ -613,7 +613,7 @@ bool write_embedded_package(const std::filesystem::path& path) {
     return stamp_out.good();
 }
 
-bool finite_spectrum(const pulp::view::SpectrumData& spectrum) noexcept {
+bool finite_spectrum(const pulp_ui::SpectrumData& spectrum) noexcept {
     if (spectrum.num_bins < 2 || spectrum.fft_size < 2
         || !std::isfinite(spectrum.sample_rate) || spectrum.sample_rate <= 0.0f
         || !std::isfinite(spectrum.floor_db) || spectrum.floor_db >= 0.0f)
@@ -624,7 +624,7 @@ bool finite_spectrum(const pulp::view::SpectrumData& spectrum) noexcept {
     return true;
 }
 
-std::vector<float> analyzer_trace(const pulp::view::SpectrumData& spectrum,
+std::vector<float> analyzer_trace(const pulp_ui::SpectrumData& spectrum,
                                   float min_hz,
                                   float max_hz,
                                   std::size_t point_count) {

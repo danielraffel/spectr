@@ -235,13 +235,22 @@ set(SPECTR_HEADERS
 # Vellum hosts the editor by default on Apple Silicon, the one platform the
 # released Pulp SDK stages a Vellum SDK for (share/pulp/vellum-sdk/<version>).
 # Every other platform keeps the legacy native editor until Vellum ships there.
+# An SDK whose UI comes from Vellum (PULP_SDK_UI_FROM_VELLUM) has no Pulp view
+# layer to host the legacy editor, so it needs the Vellum package on any
+# platform.
 set(_spectr_vellum_editor_default OFF)
-if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64")
+if(PULP_SDK_UI_FROM_VELLUM OR (APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64"))
     set(_spectr_vellum_editor_default ON)
 endif()
 option(SPECTR_VELLUM_EDITOR_PACKAGE
     "Host the existing materialized Spectr editor with Vellum"
     ${_spectr_vellum_editor_default})
+if(PULP_SDK_UI_FROM_VELLUM AND NOT SPECTR_VELLUM_EDITOR_PACKAGE)
+    message(FATAL_ERROR
+        "The Pulp SDK serves its UI from Vellum (PULP_SDK_UI_FROM_VELLUM), which "
+        "has no Pulp view to host the legacy editor; SPECTR_VELLUM_EDITOR_PACKAGE "
+        "must be ON")
+endif()
 if(SPECTR_VELLUM_EDITOR_PACKAGE)
     find_package(Vellum CONFIG REQUIRED)
     if(NOT COMMAND pulp_add_vellum_editor_package)
@@ -655,7 +664,18 @@ target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC
 if(SPECTR_VELLUM_EDITOR_PACKAGE)
     # The processor sources retain the legacy bridge helpers for the default
     # editor contract even while the package factory owns the opt-in editor.
-    target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC Pulp::view Pulp::vellum-audio)
+    # An SDK whose UI comes from Vellum serves the bridge helpers from
+    # Pulp::editor-bridge, the A/B snapshot from the Vellum components package
+    # and the visualization types from the data plane. Its Pulp::view is the
+    # whole Vellum view umbrella (importer and script engine included), whose
+    # dylibs the editor package does not stage into the bundle, so the core
+    # links only what it uses.
+    if(PULP_SDK_UI_FROM_VELLUM)
+        target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC
+            Pulp::editor-bridge Pulp::vellum-audio Pulp::vellum-components Pulp::dataplane)
+    else()
+        target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC Pulp::view Pulp::vellum-audio)
+    endif()
     target_sources(${SPECTR_NATIVE_CORE_TARGET} PRIVATE
         src/ui/vellum_editor_app_updates.cpp)
     target_compile_definitions(${SPECTR_NATIVE_CORE_TARGET} PUBLIC
