@@ -1004,6 +1004,23 @@ else()
     set(SPECTR_TEST_ASSET_TARGET spectr_native_assets spectr_editor_assets)
 endif()
 
+# Source-copy test targets compile the native editor themselves rather than
+# linking the product core. Keep their UI contract identical to the product so
+# a Vellum-only SDK selects the Vellum headers and view-free bridge libraries.
+set(_spectr_test_ui_libraries Pulp::format Pulp::audio-analysis)
+set(_spectr_test_ui_definitions)
+if(SPECTR_VELLUM_EDITOR_PACKAGE)
+    list(APPEND _spectr_test_ui_definitions SPECTR_VELLUM_EDITOR_PACKAGE=1)
+    if(PULP_SDK_UI_FROM_VELLUM)
+        list(APPEND _spectr_test_ui_libraries
+            Pulp::editor-bridge Pulp::vellum-audio Pulp::vellum-components Pulp::dataplane)
+    else()
+        list(APPEND _spectr_test_ui_libraries Pulp::view Pulp::vellum-audio)
+    endif()
+else()
+    list(APPEND _spectr_test_ui_libraries Pulp::view)
+endif()
+
 add_executable(Spectr-test
     test/test_spectr.cpp
     test/test_modulation_routing.cpp
@@ -1044,7 +1061,7 @@ if(SPECTR_SDK_HAS_DESIGN_IMPORT)
     target_sources(Spectr-test PRIVATE test/test_import_fidelity.cpp)
 endif()
 target_link_libraries(Spectr-test PRIVATE
-    Pulp::format Pulp::view Pulp::audio-analysis
+    ${_spectr_test_ui_libraries}
     Catch2::Catch2WithMain
     ${SPECTR_TEST_ASSET_TARGET}
 )
@@ -1053,6 +1070,7 @@ target_include_directories(Spectr-test PRIVATE
 )
 target_compile_definitions(Spectr-test PRIVATE
     $<$<NOT:$<BOOL:${SPECTR_SDK_HAS_WEBVIEW}>>:SPECTR_NATIVE_EDITOR=1>
+    ${_spectr_test_ui_definitions}
     # A test binary, never shipped: its negative controls need the plants.
     SPECTR_ENABLE_TEST_SEAMS=1
     SPECTR_NATIVE_ASSETS=1
@@ -1164,7 +1182,7 @@ catch_discover_tests(Spectr-loudness-compensation-test)
 add_executable(Spectr-autogain-sweep EXCLUDE_FROM_ALL
     tools/autogain_sweep.cpp ${SPECTR_TEST_SOURCES})
 target_link_libraries(Spectr-autogain-sweep PRIVATE
-    Pulp::format Pulp::view Pulp::audio-analysis ${SPECTR_TEST_ASSET_TARGET})
+    ${_spectr_test_ui_libraries} ${SPECTR_TEST_ASSET_TARGET})
 target_include_directories(Spectr-autogain-sweep PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/test)
 get_target_property(_spectr_sweep_defs Spectr-test COMPILE_DEFINITIONS)
@@ -1174,7 +1192,9 @@ if(SPECTR_SHARED_PRODUCT_ACCEPTANCE)
     add_executable(Spectr-shared-product-acceptance EXCLUDE_FROM_ALL
         test/test_shared_product_acceptance.cpp ${SPECTR_NATIVE_SOURCES})
     target_link_libraries(Spectr-shared-product-acceptance PRIVATE
-        Pulp::format Pulp::view Pulp::audio-analysis Catch2::Catch2WithMain spectr_native_assets)
+        ${_spectr_test_ui_libraries} Catch2::Catch2WithMain spectr_native_assets)
+    target_compile_definitions(Spectr-shared-product-acceptance PRIVATE
+        ${_spectr_test_ui_definitions})
     spectr_configure_native_target(Spectr-shared-product-acceptance)
     target_compile_definitions(Spectr-shared-product-acceptance PRIVATE SPECTR_NATIVE_ASSETS=1)
     add_test(NAME Spectr-shared-product-acceptance COMMAND Spectr-shared-product-acceptance)
@@ -5192,12 +5212,13 @@ if((TARGET ${SPECTR_NATIVE_CLAP_TARGET} OR TARGET ${SPECTR_NATIVE_VST3_TARGET} O
         test/test_clap_flush_parity.cpp
         ${SPECTR_TEST_SOURCES})
     target_link_libraries(Spectr-artifact-test PRIVATE
-        Pulp::host Pulp::format Pulp::view
+        Pulp::host ${_spectr_test_ui_libraries}
         Catch2::Catch2WithMain ${SPECTR_TEST_ASSET_TARGET})
     target_include_directories(Spectr-artifact-test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/include)
     target_compile_definitions(Spectr-artifact-test PRIVATE
         $<$<NOT:$<BOOL:${SPECTR_SDK_HAS_WEBVIEW}>>:SPECTR_NATIVE_EDITOR=1>
+        ${_spectr_test_ui_definitions}
         SPECTR_AUTHORED_DESIGN_W=${SPECTR_AUTHORED_WIDTH}
         SPECTR_AUTHORED_DESIGN_H=${SPECTR_AUTHORED_HEIGHT}
         SPECTR_HOST_PREFERRED_W=${SPECTR_HOST_PREFERRED_WIDTH}
