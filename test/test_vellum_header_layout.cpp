@@ -168,6 +168,14 @@ TEST_CASE("Header chip clears the readouts in every chip mode", "[vellum][editor
         h.show_chip("zero_latency", "{processing:true, eligibility:'ready', provider_state:'shared_ready', actual:{gpu_selected:'0', cpu_fallback:'0'}}");
         check_header(h, "tracking Ready");
     }
+    SECTION("tracking, GPU set") {
+        h.show_chip("zero_latency", "{processing:true}");
+        check_header(h, "tracking GPU set");
+    }
+    SECTION("tracking, no status") {
+        h.show_chip("zero_latency", "null");
+        check_header(h, "tracking no status");
+    }
     SECTION("mixing, CPU") {
         h.show_chip("linear_phase", "{processing:false}");
         check_header(h, "mixing CPU");
