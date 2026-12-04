@@ -8,6 +8,12 @@ runs to x=1300, so the chip painted over the end of the zoom readout, and the
 Tracking labels wider than the pinned box ("GPU used") wrapped onto a second
 line and grew out of the header.
 
+The overlap began when the Tracking GPU opt-in widened the chip from 52 to 76
+(commit ec3de02). Up to then the chip's left edge (1256) sat 1 px past the
+zoom readout's reserved box (1255), which is what the readout's 84 px reserve
+was sized against. Widening the chip moved its left edge to 1232, 23 px into the
+reserve, and the longer "GPU used" label wrapped.
+
 The layout this leaves, in design pixels (the editor is authored at 1320 wide):
 
     ... PEAK | 32 BANDS . 1.00x ZOOM         [chip]
