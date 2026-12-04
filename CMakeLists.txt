@@ -662,6 +662,21 @@ endif()
 target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC
     ${SPECTR_NATIVE_VIEW_TARGET} spectr_native_assets)
 if(SPECTR_VELLUM_EDITOR_PACKAGE)
+    # Build-time QuickJS bytecode for the three scripts an editor open
+    # evaluates (the same files Spectr::editor_prewarm() hands the prewarm
+    # worker). A fresh process registers the blobs and skips the parse; a blob
+    # is used only for the exact source it was compiled from, so a changed
+    # script compiles from source as before.
+    vellum_add_js_bytecode(spectr_js_bytecode
+        SOURCES
+            native-ui/materialized/runtime.js
+            native-ui/materialized/design.js
+            native-ui/materialized/help-content.js
+        NAMESPACE spectr_bytecode
+        WIDGET_BRIDGE_SCRIPT)
+    target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC spectr_js_bytecode)
+endif()
+if(SPECTR_VELLUM_EDITOR_PACKAGE)
     # The processor sources retain the legacy bridge helpers for the default
     # editor contract even while the package factory owns the opt-in editor.
     # An SDK whose UI comes from Vellum serves the bridge helpers from
