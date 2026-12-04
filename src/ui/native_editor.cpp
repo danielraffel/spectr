@@ -1,6 +1,10 @@
 #include "spectr/spectr.hpp"
 #include "spectr/test_seams.hpp"
 #if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
+#include "spectr_js_bytecode_data.hpp"
+#include <vellum/view/js_engine.hpp>
+#endif
+#if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
 #include <vellum/view/plugin_view_host.hpp>
 #include <vellum/view/screenshot.hpp>
 #include <vellum/view/script_event_dispatch.hpp>
@@ -850,6 +854,24 @@ bool Spectr::perform_command(spectr::editor_view::CommandID id) {
         return false;
     }
 }
+
+#if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
+namespace {
+// Hand the build-time bytecode of the editor's scripts to the script engine
+// when the image loads, before any editor opens. The engine accepts a blob
+// only for the exact source (length and SHA-256) and engine build it was
+// compiled from, so a script that changed since the build compiles as usual.
+[[maybe_unused]] const bool g_embedded_bytecode_registered = [] {
+    ::vellum::view::register_embedded_script_bytecode(
+        spectr_bytecode::runtime_js_vjsbc, spectr_bytecode::runtime_js_vjsbc_size);
+    ::vellum::view::register_embedded_script_bytecode(
+        spectr_bytecode::design_js_vjsbc, spectr_bytecode::design_js_vjsbc_size);
+    ::vellum::view::register_embedded_script_bytecode(
+        spectr_bytecode::help_content_js_vjsbc, spectr_bytecode::help_content_js_vjsbc_size);
+    return true;
+}();
+}  // namespace
+#endif
 
 #if defined(SPECTR_NATIVE_EDITOR)
 pulp::format::Processor::EditorPrewarm Spectr::editor_prewarm() const {
