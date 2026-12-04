@@ -674,6 +674,9 @@ if(SPECTR_VELLUM_EDITOR_PACKAGE)
             native-ui/materialized/help-content.js
         NAMESPACE spectr_bytecode
         WIDGET_BRIDGE_SCRIPT)
+    # Only the shipping core registers the blobs; test targets that compile
+    # the native sources directly do not need the generated data.
+    target_sources(${SPECTR_NATIVE_CORE_TARGET} PRIVATE src/ui/native_editor_bytecode.cpp)
     target_link_libraries(${SPECTR_NATIVE_CORE_TARGET} PUBLIC spectr_js_bytecode)
 endif()
 if(SPECTR_VELLUM_EDITOR_PACKAGE)
