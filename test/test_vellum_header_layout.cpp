@@ -145,6 +145,23 @@ void check_header(HeaderEditor& h, const char* label) {
     }
     INFO("nearest sibling " << nearest_what << " right=" << nearest);
     CHECK(header.chip.x >= nearest + kChipMargin);
+    // The zoom readout reserves the width of its longest value, so a zoom of
+    // 100.00x is not clipped by the chip. The glyph advance is read from the
+    // readout's own separator dot, which is one glyph of the same font.
+    const Box* zoom = nullptr;
+    const Box* dot = nullptr;
+    for (const auto& b : header.painted) {
+        if (b.what.rfind("SPAN:1.00", 0) == 0) zoom = &b;
+    }
+    REQUIRE(zoom != nullptr);
+    for (const auto& b : header.painted) {
+        if (b.what == "SPAN:\xC2\xB7" && b.x < zoom->x && (!dot || b.x > dot->x)) dot = &b;
+    }
+    REQUIRE(dot != nullptr);
+    INFO("glyph advance " << dot->w << ", zoom box " << zoom->w);
+    constexpr int kLongestZoomGlyphs = 12;  // "100.00\xC3\x97 ZOOM"
+    CHECK(zoom->w >= kLongestZoomGlyphs * dot->w - 0.01);
+    CHECK(header.chip.x >= zoom->right() + kChipMargin);
     // The captured placeholders are invisible; they must not reserve room.
     for (const auto& b : header.placeholders) {
         INFO("placeholder " << b.what << " w=" << b.w);
