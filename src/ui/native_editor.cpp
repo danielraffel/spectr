@@ -851,13 +851,14 @@ bool Spectr::perform_command(spectr::editor_view::CommandID id) {
     }
 }
 
-#if defined(SPECTR_VELLUM_EDITOR_PACKAGE)
-// Defined in native_editor_bytecode.cpp, which only the shipping core builds;
-// a target that compiles these sources without it links no blobs.
-[[gnu::weak]] void register_embedded_editor_bytecode();
+#if defined(SPECTR_EMBED_BYTECODE)
+// Defined in native_editor_bytecode.cpp. Only the shipping core defines
+// SPECTR_EMBED_BYTECODE and builds that file; targets that compile these
+// sources directly link no blobs.
+void register_embedded_editor_bytecode();
 namespace {
 [[maybe_unused]] const bool g_embedded_bytecode_registered = [] {
-    if (register_embedded_editor_bytecode) register_embedded_editor_bytecode();
+    register_embedded_editor_bytecode();
     return true;
 }();
 }  // namespace
