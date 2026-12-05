@@ -12,7 +12,7 @@
   },
   "artifact": {
     "path": "native-ui/materialized/materialized-document.runtime.json",
-    "sha256": "2ad03c26880ccef64a0956a124927c369788a12068dba131f94d7fc74744ee6a",
-    "bytes": 1170097
+    "sha256": "03d156cd3c994860a0083e0883afa8c1d2dcfa251c9d7bf0687415c3a20dc78a",
+    "bytes": 1170100
   }
 }

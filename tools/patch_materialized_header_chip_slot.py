@@ -31,7 +31,8 @@ The layout this leaves, in design pixels (the editor is authored at 1320 wide):
   27 px, and the two gaps around the separator dot shrinking from 6 to 3.
 * The capture left two placeholder nodes after the zoom readout (a separator
   and the blank RES slot, both `aria-hidden`, drawn as nothing). Their captured
-  boxes reserved 52 px under the chip; they now take no room.
+  boxes reserved 52 px under the chip; they now sit inside the zoom readout's
+  reserved box and take no room.
 
 The native host positions captured header nodes from the layout bindings that
 `runtime.js` carries (`capturedLayoutBindings`, one copy per captured state);
@@ -68,8 +69,15 @@ EDITS = [
     (CLUSTER, 1071.46875, 1044.46875, 171.53125),            # readout cluster
     (CLUSTER + [("span", 1)], 87.03125, 84.03125, None),     # separator dot
     (CLUSTER + [("span", 2)], 99.53125, 93.53125, None),     # zoom readout
-    (CLUSTER + [("span", 3)], 170.53125, 171.53125, 0),      # placeholder dot
-    (CLUSTER + [("span", 4)], 183.03125, 171.53125, 0),      # placeholder RES slot
+    # The two aria-hidden placeholders paint nothing (opacity 0, font size 0).
+    # They keep their captured widths, 6.5 and 45.5, and move to the zoom
+    # readout's own left edge, so they sit inside its reserved box: they take
+    # no room under the chip, and neither has a degenerate box, which the
+    # collapsed-box acceptance sweep reports for any labelled node of zero
+    # width. 171.53125 with width 0 is the state an earlier version of this
+    # patch produced; it is accepted and migrated.
+    (CLUSTER + [("span", 3)], (170.53125, 171.53125), 93.53125, 6.5),    # placeholder dot
+    (CLUSTER + [("span", 4)], (183.03125, 171.53125), 93.53125, 45.5),   # placeholder RES slot
 ]
 # The cluster's width follows the placeholders, so its own "before" width is
 # recorded once.
@@ -98,6 +106,10 @@ def path_of(entry):
     return [(step["tag"], step["index"]) for step in entry["path"]]
 
 
+def _befores(before):
+    return before if isinstance(before, tuple) else (before,)
+
+
 def box_of(bindings, path):
     hits = [entry for entry in bindings if path_of(entry) == path]
     if len(hits) != 1:
@@ -111,7 +123,7 @@ def apply_document(document):
     bindings = document["layout_bindings"]
     for path, before, after, width in EDITS:
         box = box_of(bindings, path)
-        if abs(box["left"] - before) < 1e-6:
+        if any(abs(box["left"] - old) < 1e-6 for old in _befores(before)):
             box["left"] = after
             if width is not None:
                 box["width"] = width
@@ -149,8 +161,10 @@ def apply_runtime_js(source):
     changed = False
     copies = None
     for path, before, after, width in EDITS:
-        old, new = _pattern(path, before), _pattern(path, after)
-        found_old, found_new = len(old.findall(source)), len(new.findall(source))
+        olds = [_pattern(path, left) for left in _befores(before)]
+        new = _pattern(path, after)
+        found_olds = [len(pattern.findall(source)) for pattern in olds]
+        found_old, found_new = sum(found_olds), len(new.findall(source))
         if found_old and found_new:
             raise ValueError(f"{path}: some copies moved and some did not")
         if not found_old and not found_new:
@@ -167,7 +181,8 @@ def apply_runtime_js(source):
                 w = match.group(2) if new_width is None else number(new_width)
                 return (head + '"left": ' + number(left) + ', "top": ' + match.group(1)
                         + ', "width": ' + w + ', "height": ' + match.group(3) + ' }')
-            source = old.sub(swap, source)
+            for pattern in olds:
+                source = pattern.sub(swap, source)
             changed = True
     return source, changed
 

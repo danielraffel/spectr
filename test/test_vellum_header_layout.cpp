@@ -162,10 +162,17 @@ void check_header(HeaderEditor& h, const char* label) {
     constexpr int kLongestZoomGlyphs = 12;  // "100.00\xC3\x97 ZOOM"
     CHECK(zoom->w >= kLongestZoomGlyphs * dot->w - 0.01);
     CHECK(header.chip.x >= zoom->right() + kChipMargin);
-    // The captured placeholders are invisible; they must not reserve room.
+    // The captured placeholders paint nothing. They must not reserve room under
+    // the chip: each lies inside the zoom readout's reserved box. They must
+    // also keep a real box. The collapsed-box acceptance sweep reports any
+    // labelled node of zero width, so a zero-width placeholder fails that gate
+    // even though nothing is drawn.
     for (const auto& b : header.placeholders) {
-        INFO("placeholder " << b.what << " w=" << b.w);
-        CHECK(b.w <= 0.5);
+        INFO("placeholder " << b.what << " [" << b.x << "," << b.y << " " << b.w << "x" << b.h << "]");
+        CHECK(b.w > 0.5);
+        CHECK(b.h > 0.5);
+        CHECK(b.x >= zoom->x - 0.01);
+        CHECK(b.right() <= zoom->right() + 0.01);
     }
 }
 
