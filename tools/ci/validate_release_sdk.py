@@ -49,6 +49,58 @@ def vellum_editor_problems(cache, sdk_root, platform):
         problems.append(f"Vellum_DIR {vellum_dir} is not the Vellum SDK staged in the Pulp SDK")
     return problems
 
+# The one form an installed PulpConfig.cmake records the SDK's UI mode in.
+UI_MODE_LINE = re.compile(r'set\(PULP_SDK_UI_FROM_VELLUM "([^"]*)"\)')
+
+# Exported targets every release SDK carries. Matched as text, as they always
+# have been.
+COMMON_TARGETS = ("Pulp::clap", "Pulp::vst3-sdk", "Pulp::ausdk", "Pulp::render",
+                  "Pulp::standalone", "Pulp::format")
+# An SDK with Pulp's own UI hosts the editor with the legacy native view.
+PULP_UI_TARGETS = ("Pulp::view-native",)
+# An SDK whose UI comes from Vellum exports no Pulp view layer. Spectr's
+# CMakeLists links these instead: pulp::vellum for the editor package, and the
+# editor bridge, Vellum audio widgets, Vellum components and data plane for the
+# processor core. They are matched as exact exports, since Pulp::vellum is a
+# prefix of other target names.
+VELLUM_UI_TARGETS = ("Pulp::vellum", "Pulp::editor-bridge", "Pulp::vellum-audio",
+                     "Pulp::vellum-components", "Pulp::dataplane")
+
+def ui_mode_problems(config_text, provenance):
+    """(ui_from_vellum, reasons) for an installed SDK; reasons is [] when the mode is known.
+
+    PulpConfig.cmake must record PULP_SDK_UI_FROM_VELLUM exactly once as ON or
+    OFF; every release this validator accepts writes that line, so an SDK
+    without it is refused rather than guessed. The provenance marker's
+    ui_from_vellum, absent on markers minted before it existed and then meaning
+    Pulp's own UI, must be a boolean that agrees with the config."""
+    if config_text is None:
+        return False, ["PulpConfig.cmake is missing, so the SDK UI mode is unknown"]
+    found = [match.group(1) for line in config_text.splitlines()
+             if (match := UI_MODE_LINE.fullmatch(line.split("#", 1)[0].strip()))]
+    if len(found) != 1:
+        return False, [f"PulpConfig.cmake records PULP_SDK_UI_FROM_VELLUM {len(found)} times, expected once"]
+    if found[0] not in ("ON", "OFF"):
+        return False, [f"PulpConfig.cmake records PULP_SDK_UI_FROM_VELLUM {found[0]!r}, not ON or OFF"]
+    from_vellum = found[0] == "ON"
+    if not isinstance(provenance, dict):
+        return from_vellum, [f"provenance is {provenance!r}, expected an object"]
+    claimed = provenance.get("ui_from_vellum", False)
+    if not isinstance(claimed, bool):
+        return from_vellum, [f"provenance ui_from_vellum={claimed!r} is not a boolean"]
+    if claimed != from_vellum:
+        return from_vellum, [f"provenance ui_from_vellum={claimed!r} disagrees with "
+                             f"PulpConfig.cmake PULP_SDK_UI_FROM_VELLUM {found[0]}"]
+    return from_vellum, []
+
+def missing_targets(targets_text, ui_from_vellum):
+    """Exported targets Spectr needs that this SDK's PulpTargets.cmake lacks."""
+    missing = [target for target in COMMON_TARGETS if target not in targets_text]
+    if not ui_from_vellum:
+        return missing + [target for target in PULP_UI_TARGETS if target not in targets_text]
+    exported = set(re.findall(r"^add_library\((Pulp::[A-Za-z0-9_.+-]+)\s", targets_text, re.M))
+    return missing + [target for target in VELLUM_UI_TARGETS if target not in exported]
+
 def cache_values(path):
     result = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -116,10 +168,12 @@ def main():
     if (args.sdk_root / "sdk_build_type.txt").read_text().strip() != "Release": fail("SDK marker is not Release")
     if (args.sdk_root / "version.txt").read_text().strip() != version: fail("SDK version marker mismatch")
 
+    config_path = args.sdk_root / "lib/cmake/Pulp/PulpConfig.cmake"
+    config = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
+    ui_from_vellum, unknown = ui_mode_problems(config, provenance)
+    if unknown: fail("unknown SDK UI mode: " + "; ".join(unknown))
     targets = (args.sdk_root / "lib/cmake/Pulp/PulpTargets.cmake").read_text()
-    required = ("Pulp::clap", "Pulp::vst3-sdk", "Pulp::ausdk", "Pulp::render",
-                "Pulp::standalone", "Pulp::format", "Pulp::view-native")
-    missing = [target for target in required if target not in targets]
+    missing = missing_targets(targets, ui_from_vellum)
     if missing: fail(f"missing exported targets: {missing}")
     info = (args.sdk_root / "include/pulp/runtime/build_info.hpp").read_text()
     if 'kBuildType   = "Release"' not in info: fail("build info is not Release")
