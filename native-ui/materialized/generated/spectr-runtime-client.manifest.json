@@ -16,8 +16,8 @@
       },
       {
         "path": "src/ui/native_editor.cpp",
-        "sha256": "c5cf080f173e34157db784b3ba0c56fa8b2687ca623e6da3395744c2cca06d6d",
-        "bytes": 229660
+        "sha256": "17b7852b05aef761947ab462e1f96b55dbe586feb6c22476b05876b56f2b7221",
+        "bytes": 229654
       }
     ]
   },
