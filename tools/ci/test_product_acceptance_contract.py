@@ -2,7 +2,8 @@
 """Static, non-dispatching checks for Spectr's local-first acceptance lane."""
 from pathlib import Path
 import json, re, subprocess, sys, tomllib
-from validate_release_sdk import cmake_bool, feature_mismatches, vellum_editor_problems
+from validate_release_sdk import (cmake_bool, feature_mismatches, missing_targets,
+                                  ui_mode_problems, vellum_editor_problems)
 from cmake_parse_check import scan as cmake_scan, PLANTS as CMAKE_PLANTS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -383,6 +384,91 @@ checks = {
         all(CMAKE_PLANTS[name](CMAKE_LISTS_TEXT) != CMAKE_LISTS_TEXT
             for name in ("unclosed-call", "dropped-endforeach")),
 }
+# Fixture text shaped like an installed SDK's PulpTargets.cmake and the one
+# PulpConfig.cmake line that records its UI mode.
+def sdk_targets(*names):
+    return "".join(f"add_library({name} STATIC IMPORTED)\n" for name in names)
+SDK_COMMON_TARGETS = ("Pulp::clap", "Pulp::vst3-sdk", "Pulp::ausdk", "Pulp::format")
+SDK_PULP_UI_TARGETS = ("Pulp::render", "Pulp::standalone", "Pulp::view-native")
+SDK_VELLUM_TARGETS = ("Pulp::standalone-contract", "Pulp::vellum", "Pulp::editor-bridge",
+                      "Pulp::vellum-audio", "Pulp::vellum-components", "Pulp::dataplane")
+def sdk_ui_line(value): return f'set(PULP_SDK_UI_FROM_VELLUM "{value}")\n'
+def without(names, name): return tuple(n for n in names if n != name)
+checks.update({
+    "sdk ui mode: a Vellum SDK whose marker agrees is read as Vellum":
+        ui_mode_problems(sdk_ui_line("ON"), {"ui_from_vellum": True}) == (True, []),
+    "sdk ui mode: a Pulp-UI SDK with a marker from before the key is read as Pulp UI":
+        ui_mode_problems(sdk_ui_line("OFF"), {}) == (False, []),
+    "sdk ui mode: a commented-out line does not count":
+        ui_mode_problems("# " + sdk_ui_line("ON") + sdk_ui_line("OFF"), {}) == (False, []),
+    "sdk ui mode: a trailing comment on the line is ignored":
+        ui_mode_problems(sdk_ui_line("ON").rstrip("\n") + "  # from Vellum\n",
+                         {"ui_from_vellum": True}) == (True, []),
+    "sdk ui mode: a missing PulpConfig.cmake is refused":
+        bool(ui_mode_problems(None, {})[1]),
+    "sdk ui mode: a config without the line is refused":
+        bool(ui_mode_problems("set(PULP_SDK_HAS_VELLUM_BRIDGE \"ON\")\n", {})[1]),
+    "sdk ui mode: a config recording it twice is refused":
+        bool(ui_mode_problems(sdk_ui_line("ON") + sdk_ui_line("ON"), {"ui_from_vellum": True})[1]),
+    "sdk ui mode: a value other than ON or OFF is refused":
+        bool(ui_mode_problems(sdk_ui_line(""), {})[1]),
+    "sdk ui mode: a non-boolean marker value is refused":
+        bool(ui_mode_problems(sdk_ui_line("ON"), {"ui_from_vellum": 1})[1]),
+    "sdk ui mode: a marker that disagrees with the config is refused":
+        bool(ui_mode_problems(sdk_ui_line("ON"), {})[1])
+        and bool(ui_mode_problems(sdk_ui_line("OFF"), {"ui_from_vellum": True})[1]),
+    "sdk targets: a Vellum SDK passes without view-native, Pulp::render or Pulp::standalone":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS, *SDK_VELLUM_TARGETS), True) == [],
+    "sdk targets: a Vellum SDK missing the editor bridge is refused":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS,
+                                    *without(SDK_VELLUM_TARGETS, "Pulp::editor-bridge")),
+                        True) == ["Pulp::editor-bridge"],
+    "sdk targets: a Vellum SDK missing Pulp::vellum is refused despite Pulp::vellum-audio":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS,
+                                    *without(SDK_VELLUM_TARGETS, "Pulp::vellum")),
+                        True) == ["Pulp::vellum"],
+    "sdk targets: a Vellum SDK missing Pulp::standalone-contract is refused":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS, "Pulp::standalone",
+                                    *without(SDK_VELLUM_TARGETS, "Pulp::standalone-contract")),
+                        True) == ["Pulp::standalone-contract"],
+    "sdk targets: Pulp::standalone-contract-x does not stand in for Pulp::standalone-contract":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS, "Pulp::standalone-contract-x",
+                                    *without(SDK_VELLUM_TARGETS, "Pulp::standalone-contract")),
+                        True) == ["Pulp::standalone-contract"],
+    "sdk targets: a Vellum SDK still requires the common targets":
+        missing_targets(sdk_targets(*without(SDK_COMMON_TARGETS, "Pulp::format"),
+                                    "Pulp::format-core", *SDK_VELLUM_TARGETS),
+                        True) == ["Pulp::format"],
+    "sdk targets: a Pulp-UI SDK with view-native passes":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS, *SDK_PULP_UI_TARGETS), False) == [],
+    "sdk targets: a Pulp-UI SDK still requires view-native":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS,
+                                    *without(SDK_PULP_UI_TARGETS, "Pulp::view-native"),
+                                    *SDK_VELLUM_TARGETS), False)
+        == ["Pulp::view-native"],
+    "sdk targets: Pulp::standalone-contract does not stand in for Pulp::standalone":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS,
+                                    *without(SDK_PULP_UI_TARGETS, "Pulp::standalone"),
+                                    "Pulp::standalone-contract"),
+                        False) == ["Pulp::standalone"],
+    "sdk targets: Pulp::render-x does not stand in for Pulp::render":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS,
+                                    *without(SDK_PULP_UI_TARGETS, "Pulp::render"),
+                                    "Pulp::render-x"),
+                        False) == ["Pulp::render"],
+    "sdk targets: Pulp::view-native-extra does not stand in for Pulp::view-native":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS,
+                                    *without(SDK_PULP_UI_TARGETS, "Pulp::view-native"),
+                                    "Pulp::view-native-extra"), False)
+        == ["Pulp::view-native"],
+    "sdk targets: a name only in a link list or the expected-target list is not an export":
+        missing_targets(
+            "foreach(_cmake_expected_target IN ITEMS Pulp::render Pulp::view-native)\n"
+            + sdk_targets(*SDK_COMMON_TARGETS, "Pulp::standalone")
+            + 'set_target_properties(Pulp::format PROPERTIES\n'
+              '  INTERFACE_LINK_LIBRARIES "Pulp::view-native;Pulp::render;Pulp::state"\n)\n',
+            False) == ["Pulp::render", "Pulp::view-native"],
+})
 failed = [name for name, passed in checks.items() if not passed]
 if failed: raise SystemExit("product-acceptance contract failures: " + ", ".join(failed))
 print(f"product-acceptance static contract: {len(checks)}/{len(checks)} checks passed")
