@@ -401,6 +401,9 @@ checks.update({
         ui_mode_problems(sdk_ui_line("OFF"), {}) == (False, []),
     "sdk ui mode: a commented-out line does not count":
         ui_mode_problems("# " + sdk_ui_line("ON") + sdk_ui_line("OFF"), {}) == (False, []),
+    "sdk ui mode: a trailing comment on the line is ignored":
+        ui_mode_problems(sdk_ui_line("ON").rstrip("\n") + "  # from Vellum\n",
+                         {"ui_from_vellum": True}) == (True, []),
     "sdk ui mode: a missing PulpConfig.cmake is refused":
         bool(ui_mode_problems(None, {})[1]),
     "sdk ui mode: a config without the line is refused":
@@ -410,7 +413,7 @@ checks.update({
     "sdk ui mode: a value other than ON or OFF is refused":
         bool(ui_mode_problems(sdk_ui_line(""), {})[1]),
     "sdk ui mode: a non-boolean marker value is refused":
-        bool(ui_mode_problems(sdk_ui_line("ON"), {"ui_from_vellum": "true"})[1]),
+        bool(ui_mode_problems(sdk_ui_line("ON"), {"ui_from_vellum": 1})[1]),
     "sdk ui mode: a marker that disagrees with the config is refused":
         bool(ui_mode_problems(sdk_ui_line("ON"), {})[1])
         and bool(ui_mode_problems(sdk_ui_line("OFF"), {"ui_from_vellum": True})[1]),
