@@ -52,8 +52,12 @@ def vellum_editor_problems(cache, sdk_root, platform):
 # The one form an installed PulpConfig.cmake records the SDK's UI mode in.
 UI_MODE_LINE = re.compile(r'set\(PULP_SDK_UI_FROM_VELLUM "([^"]*)"\)')
 
-# Exported targets every release SDK carries. Matched as text, as they always
-# have been.
+# Every required target is matched against the names PulpTargets.cmake declares
+# with add_library, never as text: a name that only appears inside another
+# target's link list, or as the prefix of a longer target name such as
+# Pulp::standalone-contract, is not an export.
+#
+# Exported targets every release SDK carries.
 COMMON_TARGETS = ("Pulp::clap", "Pulp::vst3-sdk", "Pulp::ausdk", "Pulp::render",
                   "Pulp::standalone", "Pulp::format")
 # An SDK with Pulp's own UI hosts the editor with the legacy native view.
@@ -61,8 +65,7 @@ PULP_UI_TARGETS = ("Pulp::view-native",)
 # An SDK whose UI comes from Vellum exports no Pulp view layer. Spectr's
 # CMakeLists links these instead: pulp::vellum for the editor package, and the
 # editor bridge, Vellum audio widgets, Vellum components and data plane for the
-# processor core. They are matched as exact exports, since Pulp::vellum is a
-# prefix of other target names.
+# processor core.
 VELLUM_UI_TARGETS = ("Pulp::vellum", "Pulp::editor-bridge", "Pulp::vellum-audio",
                      "Pulp::vellum-components", "Pulp::dataplane")
 
@@ -93,13 +96,13 @@ def ui_mode_problems(config_text, provenance):
                              f"PulpConfig.cmake PULP_SDK_UI_FROM_VELLUM {found[0]}"]
     return from_vellum, []
 
+EXPORTED_TARGET = re.compile(r"^add_library\((Pulp::[A-Za-z0-9_.+-]+)\s", re.M)
+
 def missing_targets(targets_text, ui_from_vellum):
     """Exported targets Spectr needs that this SDK's PulpTargets.cmake lacks."""
-    missing = [target for target in COMMON_TARGETS if target not in targets_text]
-    if not ui_from_vellum:
-        return missing + [target for target in PULP_UI_TARGETS if target not in targets_text]
-    exported = set(re.findall(r"^add_library\((Pulp::[A-Za-z0-9_.+-]+)\s", targets_text, re.M))
-    return missing + [target for target in VELLUM_UI_TARGETS if target not in exported]
+    exported = set(EXPORTED_TARGET.findall(targets_text))
+    required = COMMON_TARGETS + (VELLUM_UI_TARGETS if ui_from_vellum else PULP_UI_TARGETS)
+    return [target for target in required if target not in exported]
 
 def cache_values(path):
     result = {}

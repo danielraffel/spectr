@@ -432,6 +432,24 @@ checks.update({
     "sdk targets: a Pulp-UI SDK still requires view-native":
         missing_targets(sdk_targets(*SDK_COMMON_TARGETS, *SDK_VELLUM_TARGETS), False)
         == ["Pulp::view-native"],
+    "sdk targets: Pulp::standalone-contract does not stand in for Pulp::standalone":
+        missing_targets(sdk_targets(*without(SDK_COMMON_TARGETS, "Pulp::standalone"),
+                                    "Pulp::standalone-contract", *SDK_VELLUM_TARGETS),
+                        True) == ["Pulp::standalone"],
+    "sdk targets: Pulp::render-x does not stand in for Pulp::render":
+        missing_targets(sdk_targets(*without(SDK_COMMON_TARGETS, "Pulp::render"),
+                                    "Pulp::render-x", "Pulp::view-native"),
+                        False) == ["Pulp::render"],
+    "sdk targets: Pulp::view-native-extra does not stand in for Pulp::view-native":
+        missing_targets(sdk_targets(*SDK_COMMON_TARGETS, "Pulp::view-native-extra"), False)
+        == ["Pulp::view-native"],
+    "sdk targets: a name only in a link list or the expected-target list is not an export":
+        missing_targets(
+            "foreach(_cmake_expected_target IN ITEMS Pulp::render Pulp::view-native)\n"
+            + sdk_targets(*without(SDK_COMMON_TARGETS, "Pulp::render"))
+            + 'set_target_properties(Pulp::format PROPERTIES\n'
+              '  INTERFACE_LINK_LIBRARIES "Pulp::view-native;Pulp::render;Pulp::state"\n)\n',
+            False) == ["Pulp::render", "Pulp::view-native"],
 })
 failed = [name for name, passed in checks.items() if not passed]
 if failed: raise SystemExit("product-acceptance contract failures: " + ", ".join(failed))
