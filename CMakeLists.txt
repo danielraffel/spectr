@@ -1021,6 +1021,15 @@ else()
     list(APPEND _spectr_test_ui_libraries Pulp::view)
 endif()
 
+# A Vellum-mode SDK ships no definition of add_app_update_handlers()
+# (pulp-format-view is empty there). A test target that compiles
+# editor_bridge.cpp also needs Spectr's own Vellum answer, as the products do.
+function(spectr_add_vellum_app_updates target)
+    if(PULP_SDK_UI_FROM_VELLUM)
+        target_sources(${target} PRIVATE src/ui/vellum_editor_app_updates.cpp)
+    endif()
+endfunction()
+
 add_executable(Spectr-test
     test/test_spectr.cpp
     test/test_modulation_routing.cpp
@@ -1053,6 +1062,7 @@ add_executable(Spectr-test
     test/test_auto_gain_v2_transients.cpp
     ${SPECTR_TEST_SOURCES}
 )
+spectr_add_vellum_app_updates(Spectr-test)
 if(SPECTR_SDK_HAS_DESIGN_IMPORT)
     # Import-fidelity exercises pulp::view::parse_claude_bundle, which is
     # intentionally absent from the normal browser-free SDK. Keep the cases
@@ -1181,6 +1191,7 @@ catch_discover_tests(Spectr-loudness-compensation-test)
 # so the Spectr it renders is the one the gates measure.
 add_executable(Spectr-autogain-sweep EXCLUDE_FROM_ALL
     tools/autogain_sweep.cpp ${SPECTR_TEST_SOURCES})
+spectr_add_vellum_app_updates(Spectr-autogain-sweep)
 target_link_libraries(Spectr-autogain-sweep PRIVATE
     ${_spectr_test_ui_libraries} ${SPECTR_TEST_ASSET_TARGET})
 target_include_directories(Spectr-autogain-sweep PRIVATE
@@ -5211,6 +5222,7 @@ if((TARGET ${SPECTR_NATIVE_CLAP_TARGET} OR TARGET ${SPECTR_NATIVE_VST3_TARGET} O
         test/test_built_clap.cpp
         test/test_clap_flush_parity.cpp
         ${SPECTR_TEST_SOURCES})
+    spectr_add_vellum_app_updates(Spectr-artifact-test)
     target_link_libraries(Spectr-artifact-test PRIVATE
         Pulp::host ${_spectr_test_ui_libraries}
         Catch2::Catch2WithMain ${SPECTR_TEST_ASSET_TARGET})
