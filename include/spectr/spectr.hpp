@@ -1933,6 +1933,8 @@ private:
     // Last freeze display sent: bit 0 frozen, 1 driven, 2-3 Freeze LFOs,
     // 4-5 Length LFOs; -1 before the first.
     std::int64_t native_freeze_display_ = -1;
+    std::int64_t native_resolution_key_ = -1;
+    std::uint64_t native_resolution_publications_ = 0;
     // Scratch for the display-time LFO reconstruction. A member rather than a
     // local so a BandField is not built on the stack every frame.
     BandField     native_modulation_drawn_{};
@@ -1985,6 +1987,12 @@ private:
     /// Tell the editor when the LFOs drive Freeze or Length, and the
     /// LIVE/FROZEN state the audio owner is playing. Sent on change only.
     void publish_freeze_display_();
+    /// The spectral-resolution disclosure: built from the prepared processor,
+    /// or nullopt before it is prepared. Published on change from the tick,
+    /// so an editor opened before the host activated the plug-in still gets it.
+    std::optional<choc::value::Value> make_spectral_resolution_payload_() const;
+    std::int64_t spectral_resolution_key_() const;
+    void publish_spectral_resolution_();
     // Fixture-only. Writes the laid-out tree plus its depth sidecar under
     // SPECTR_DRAG_DUMP_PREFIX for one named stage of a gesture, so "during"
     // and "after" are two artifacts rather than one interpretation.

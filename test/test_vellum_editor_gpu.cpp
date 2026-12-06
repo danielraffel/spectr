@@ -236,3 +236,81 @@ TEST_CASE("Vellum editor keeps authored layout while the surface resizes",
     CHECK(second.height > first.height);
 #endif
 }
+
+// A host may open the editor before it activates the plug-in. The mount's
+// editor_ready then asks for the spectral resolution while there is no sample
+// rate. That must resolve, not reject ("spectral resolution unavailable"), and
+// the resolution must reach the editor once the processor is prepared, once
+// per change, including a sample-rate change under the open editor.
+TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once prepared",
+          "[vellum][editor][gpu][resolution]") {
+#ifndef __APPLE__
+    SKIP("needs a GPU run by the lead");
+#else
+    if (!metal_available()) SKIP("needs a GPU run by the lead");
+    pulp::state::StateStore store;
+    spectr::Spectr processor;
+    processor.set_state_store(&store);
+    processor.define_parameters(store);
+    pulp::format::StateStoreParamPort port(store);
+    spectr_test::VellumContext context(port);
+    vellum::view::FrameClock clock;
+    auto* factory = pulp::vellum::generated::SpectrVellumEditor();
+    auto editor = factory->create(processor, context, pulp::format::EditorRole::editor);
+    REQUIRE(editor != nullptr);
+    auto* root = dynamic_cast<spectr::vellum_editor::RootView*>(processor.native_editor_root());
+    REQUIRE(root != nullptr);
+    root->set_frame_clock(&clock);
+    root->editor_opened();
+    const auto settle = [&](int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            editor->idle();
+            clock.tick(1.0f / 60.0f);
+        }
+    };
+    settle(20);
+    REQUIRE(processor.native_scripted_ui() != nullptr);
+    auto& bridge = *processor.native_scripted_ui()->bridge();
+
+    bridge.load_script(R"js((() => {
+      globalThis.__spectrReadyOutcome = 'waiting';
+      window.pulp.postMessage('editor_ready').then(
+        () => { globalThis.__spectrReadyOutcome = 'ok'; },
+        error => { globalThis.__spectrReadyOutcome = 'rejected: ' + error.message; });
+      globalThis.__spectrResolutionPublications = 0;
+      globalThis.__spectrResolutionRate = 0;
+      const inner = globalThis.__spectrPublishNativeMessage;
+      if (typeof inner !== 'function') throw new Error('native publish global is missing');
+      globalThis.__spectrPublishNativeMessage = function (type, payload) {
+        if (type === 'spectral_resolution') {
+          globalThis.__spectrResolutionPublications += 1;
+          globalThis.__spectrResolutionRate = payload && payload.sample_rate;
+        }
+        return inner.apply(this, arguments);
+      };
+    })();)js", "spectr-resolution-before-prepare");
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrReadyOutcome") == "ok");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "0");
+
+    const auto prepare = [&](double rate) {
+        pulp::format::PrepareContext prepare_context;
+        prepare_context.sample_rate = rate;
+        prepare_context.max_buffer_size = 512;
+        prepare_context.input_channels = 2;
+        prepare_context.output_channels = 2;
+        processor.prepare(prepare_context);
+    };
+    prepare(48000.0);
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "1");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "48000");
+    settle(30);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "1");
+
+    prepare(96000.0);
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "2");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "96000");
+#endif
+}
