@@ -57,17 +57,22 @@ UI_MODE_LINE = re.compile(r'set\(PULP_SDK_UI_FROM_VELLUM "([^"]*)"\)')
 # target's link list, or as the prefix of a longer target name such as
 # Pulp::standalone-contract, is not an export.
 #
-# Exported targets every release SDK carries.
-COMMON_TARGETS = ("Pulp::clap", "Pulp::vst3-sdk", "Pulp::ausdk", "Pulp::render",
-                  "Pulp::standalone", "Pulp::format")
-# An SDK with Pulp's own UI hosts the editor with the legacy native view.
-PULP_UI_TARGETS = ("Pulp::view-native",)
-# An SDK whose UI comes from Vellum exports no Pulp view layer. Spectr's
-# CMakeLists links these instead: pulp::vellum for the editor package, and the
-# editor bridge, Vellum audio widgets, Vellum components and data plane for the
-# processor core.
-VELLUM_UI_TARGETS = ("Pulp::vellum", "Pulp::editor-bridge", "Pulp::vellum-audio",
-                     "Pulp::vellum-components", "Pulp::dataplane")
+# Exported targets every release SDK carries, whatever its UI mode.
+COMMON_TARGETS = ("Pulp::clap", "Pulp::vst3-sdk", "Pulp::ausdk", "Pulp::format")
+# An SDK with Pulp's own UI hosts the editor with the legacy native view, and
+# builds the standalone app on Pulp::standalone and Pulp::render.
+PULP_UI_TARGETS = ("Pulp::render", "Pulp::standalone", "Pulp::view-native")
+# An SDK whose UI comes from Vellum exports no Pulp view layer, Pulp::render or
+# Pulp::standalone. Spectr's editor there is a UI package, and for a UI package
+# pulp_add_plugin builds the standalone app on the view-free
+# Pulp::standalone-contract. Pulp::render is not required: that SDK defines it
+# only as an optional compatibility name at configure time, links it only when
+# it exists, and a UI package keeps Pulp's view and render out of the plug-in.
+# Spectr's CMakeLists links the rest: pulp::vellum for
+# the editor package, and the editor bridge, Vellum audio widgets, Vellum
+# components and data plane for the processor core.
+VELLUM_UI_TARGETS = ("Pulp::standalone-contract", "Pulp::vellum", "Pulp::editor-bridge",
+                     "Pulp::vellum-audio", "Pulp::vellum-components", "Pulp::dataplane")
 
 def ui_mode_problems(config_text, provenance):
     """(ui_from_vellum, reasons) for an installed SDK; reasons is [] when the mode is known.
