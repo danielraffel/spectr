@@ -4199,6 +4199,11 @@ void RootView::editor_idle() {
     processor_.retire_failed_native_session_();
 }
 
+::vellum::view::ScriptedEditorSession* RootView::editor_first_frame_session() {
+    if (processor_.native_editor_root_ != this) return nullptr;
+    return processor_.native_scripted_ui_.get();
+}
+
 void RootView::editor_closing() {
     if (processor_.native_editor_root_ == this) processor_.close_native_editor_();
 }
