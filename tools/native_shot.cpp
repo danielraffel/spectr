@@ -79,9 +79,14 @@ constexpr float kDesignWidth = 1320.0f;
 constexpr float kDesignHeight = 860.0f;
 // A point in the header's empty span, between the output cluster's PEAK button
 // (which ends at x~1017 since the MIX / INTENSITY / OUTPUT knobs joined the
-// cluster) and the divider before the band-count menu (x~1058). A press here
-// lands on no control.
-constexpr float kHeaderGapX = 1038.0f;
+// cluster) and the band-count menu. Since the header chip got its own slot
+// (tools/patch_materialized_header_chip_slot.py) the divider sits at x~1026
+// and the band-count control starts at x~1044, and its hit region reaches
+// back to x~1034: the old 1038 pressed the band-count control, and the
+// latched chip's clearing press then only dismissed what that opened. The
+// header itself owns x 1018..1032 at the chip's height; this is the middle.
+// A press here lands on no control.
+constexpr float kHeaderGapX = 1025.0f;
 
 int g_failures = 0;
 
