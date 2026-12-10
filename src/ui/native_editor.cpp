@@ -995,7 +995,8 @@ std::unique_ptr<editor_view::View> Spectr::create_native_editor_() {
                     pending.addMember("pending", true);
                     return pulp::view::EditorBridge::ok_response(pending);
                 }
-                native_resolution_key_ = spectral_resolution_key_(snapshot);
+                // The key is deliberately not recorded here: only the tick's
+                // dispatch advances it, so a response the UI rejects is retried.
                 return pulp::view::EditorBridge::ok_response(
                     *make_spectral_resolution_payload_(snapshot));
             });
