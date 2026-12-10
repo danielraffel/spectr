@@ -1202,6 +1202,7 @@ target_compile_definitions(Spectr-autogain-sweep PRIVATE ${_spectr_sweep_defs})
 if(SPECTR_SHARED_PRODUCT_ACCEPTANCE)
     add_executable(Spectr-shared-product-acceptance EXCLUDE_FROM_ALL
         test/test_shared_product_acceptance.cpp ${SPECTR_NATIVE_SOURCES})
+    spectr_add_vellum_app_updates(Spectr-shared-product-acceptance)
     target_link_libraries(Spectr-shared-product-acceptance PRIVATE
         ${_spectr_test_ui_libraries} Catch2::Catch2WithMain spectr_native_assets)
     target_compile_definitions(Spectr-shared-product-acceptance PRIVATE

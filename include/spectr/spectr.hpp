@@ -1934,7 +1934,6 @@ private:
     // 4-5 Length LFOs; -1 before the first.
     std::int64_t native_freeze_display_ = -1;
     std::int64_t native_resolution_key_ = -1;
-    std::uint64_t native_resolution_publications_ = 0;
     // Scratch for the display-time LFO reconstruction. A member rather than a
     // local so a BandField is not built on the stack every frame.
     BandField     native_modulation_drawn_{};
@@ -1990,8 +1989,18 @@ private:
     /// The spectral-resolution disclosure: built from the prepared processor,
     /// or nullopt before it is prepared. Published on change from the tick,
     /// so an editor opened before the host activated the plug-in still gets it.
-    std::optional<choc::value::Value> make_spectral_resolution_payload_() const;
-    std::int64_t spectral_resolution_key_() const;
+    /// The report and the viewport it was designed against, read together
+    /// under processing_state_mutex_ so the key and the payload derive from
+    /// one revision.
+    struct SpectralResolutionSnapshot {
+        pulp::signal::SpectralBandResolution report;
+        float min_hz = 0.0f;
+        float max_hz = 0.0f;
+    };
+    [[nodiscard]] bool spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) const noexcept;
+    static std::optional<choc::value::Value> make_spectral_resolution_payload_(
+        const SpectralResolutionSnapshot& snapshot);
+    static std::int64_t spectral_resolution_key_(const SpectralResolutionSnapshot& snapshot);
     void publish_spectral_resolution_();
     // Fixture-only. Writes the laid-out tree plus its depth sidecar under
     // SPECTR_DRAG_DUMP_PREFIX for one named stage of a gesture, so "during"

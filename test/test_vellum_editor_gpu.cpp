@@ -270,27 +270,31 @@ TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once
     };
     settle(20);
     REQUIRE(processor.native_scripted_ui() != nullptr);
+    REQUIRE(processor.native_scripted_ui()->bridge() != nullptr);
     auto& bridge = *processor.native_scripted_ui()->bridge();
 
     bridge.load_script(R"js((() => {
+      globalThis.__spectrResolutionPublications = 0;
+      globalThis.__spectrResolutionRate = 0;
+      // Observe what the adapter delivers to subscribers, not the native
+      // publish global: the adapter's pending guards sit in front of its
+      // local emit.
+      window.pulp.on('spectral_resolution', payload => {
+        globalThis.__spectrResolutionPublications += 1;
+        globalThis.__spectrResolutionRate = payload && payload.sample_rate;
+      });
       globalThis.__spectrReadyOutcome = 'waiting';
+      globalThis.__spectrRequestOutcome = 'waiting';
       window.pulp.postMessage('editor_ready').then(
         () => { globalThis.__spectrReadyOutcome = 'ok'; },
         error => { globalThis.__spectrReadyOutcome = 'rejected: ' + error.message; });
-      globalThis.__spectrResolutionPublications = 0;
-      globalThis.__spectrResolutionRate = 0;
-      const inner = globalThis.__spectrPublishNativeMessage;
-      if (typeof inner !== 'function') throw new Error('native publish global is missing');
-      globalThis.__spectrPublishNativeMessage = function (type, payload) {
-        if (type === 'spectral_resolution') {
-          globalThis.__spectrResolutionPublications += 1;
-          globalThis.__spectrResolutionRate = payload && payload.sample_rate;
-        }
-        return inner.apply(this, arguments);
-      };
+      window.pulp.postMessage('spectral_resolution_request').then(
+        () => { globalThis.__spectrRequestOutcome = 'ok'; },
+        error => { globalThis.__spectrRequestOutcome = 'rejected: ' + error.message; });
     })();)js", "spectr-resolution-before-prepare");
     settle(20);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrReadyOutcome") == "ok");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrRequestOutcome") == "ok");
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "0");
 
     const auto prepare = [&](double rate) {

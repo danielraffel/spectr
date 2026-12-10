@@ -989,14 +989,15 @@ std::unique_ptr<editor_view::View> Spectr::create_native_editor_() {
                 // opens before activating the plug-in), not an error: answer
                 // "pending", and the tick publishes the resolution once the
                 // processor is prepared.
-                auto payload = make_spectral_resolution_payload_();
-                if (!payload) {
+                SpectralResolutionSnapshot snapshot;
+                if (!spectral_resolution_snapshot_(snapshot)) {
                     auto pending = choc::value::createObject("SpectrEditorResolution");
                     pending.addMember("pending", true);
                     return pulp::view::EditorBridge::ok_response(pending);
                 }
-                native_resolution_key_ = spectral_resolution_key_();
-                return pulp::view::EditorBridge::ok_response(*payload);
+                native_resolution_key_ = spectral_resolution_key_(snapshot);
+                return pulp::view::EditorBridge::ok_response(
+                    *make_spectral_resolution_payload_(snapshot));
             });
         // A read for the editor's first render: the header's level knobs
         // (Intensity, Mix, Auto Gain, Trim) start at the processor's values
@@ -1565,23 +1566,22 @@ void Spectr::publish_freeze_display_() {
     }
 }
 
-std::optional<choc::value::Value> Spectr::make_spectral_resolution_payload_() const {
-    pulp::signal::SpectralBandResolution report;
-    if (!spectral_resolution(report)) return std::nullopt;
+std::optional<choc::value::Value> Spectr::make_spectral_resolution_payload_(
+    const SpectralResolutionSnapshot& snapshot) {
+    const auto& report = snapshot.report;
     auto payload = choc::value::createObject("SpectrEditorResolution");
     payload.addMember("represented_bands", static_cast<std::int32_t>(report.represented_bands));
     payload.addMember("active_bands", static_cast<std::int32_t>(report.active_bands));
     payload.addMember("fully_represented", report.fully_represented());
     payload.addMember("fft_size", static_cast<std::int32_t>(report.fft_size));
     payload.addMember("sample_rate", static_cast<double>(report.sample_rate));
-    payload.addMember("min_hz", static_cast<double>(viewport().min_hz));
-    payload.addMember("max_hz", static_cast<double>(viewport().max_hz));
+    payload.addMember("min_hz", static_cast<double>(snapshot.min_hz));
+    payload.addMember("max_hz", static_cast<double>(snapshot.max_hz));
     return payload;
 }
 
-std::int64_t Spectr::spectral_resolution_key_() const {
-    pulp::signal::SpectralBandResolution report;
-    if (!spectral_resolution(report)) return -1;
+std::int64_t Spectr::spectral_resolution_key_(const SpectralResolutionSnapshot& snapshot) {
+    const auto& report = snapshot.report;
     // What the disclosure shows: a change in any of these is a new publication.
     std::uint64_t key = 1469598103934665603ull;
     const auto mix = [&key](std::uint64_t v) { key = (key ^ v) * 1099511628211ull; };
@@ -1589,24 +1589,27 @@ std::int64_t Spectr::spectral_resolution_key_() const {
     mix(static_cast<std::uint64_t>(report.active_bands));
     mix(static_cast<std::uint64_t>(report.fft_size));
     mix(static_cast<std::uint64_t>(report.sample_rate));
-    mix(static_cast<std::uint64_t>(viewport().min_hz * 1000.0));
-    mix(static_cast<std::uint64_t>(viewport().max_hz * 1000.0));
+    mix(static_cast<std::uint64_t>(snapshot.min_hz * 1000.0));
+    mix(static_cast<std::uint64_t>(snapshot.max_hz * 1000.0));
     return static_cast<std::int64_t>(key & 0x7fffffffffffffffull);
 }
 
 void Spectr::publish_spectral_resolution_() {
     if (!native_scripted_ui_ || !native_scripted_ui_->bridge()) return;
-    const std::int64_t key = spectral_resolution_key_();
     // Unavailable (not prepared yet), or already shown: nothing to send.
-    if (key < 0 || key == native_resolution_key_) return;
-    auto payload = make_spectral_resolution_payload_();
+    SpectralResolutionSnapshot snapshot;
+    if (!spectral_resolution_snapshot_(snapshot)) return;
+    const std::int64_t key = spectral_resolution_key_(snapshot);
+    if (key == native_resolution_key_) return;
+    auto payload = make_spectral_resolution_payload_(snapshot);
     if (!payload) return;
-    native_resolution_key_ = key;
-    ++native_resolution_publications_;
     try {
         native_scripted_ui_->bridge()->dispatch_native_message(
             "__spectrPublishNativeMessage", "spectral_resolution", *payload,
             "spectr-spectral-resolution", "spectr-native-spectral-resolution");
+        // Recorded only after the dispatch succeeded, so a transient failure
+        // is retried on the next tick.
+        native_resolution_key_ = key;
     } catch (const std::exception& error) {
         pulp::runtime::log_error("[Spectr native] spectral resolution rejected: {}", error.what());
     }
