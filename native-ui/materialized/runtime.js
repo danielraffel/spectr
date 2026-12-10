@@ -11751,8 +11751,11 @@ function restoreMaterializedLayout(node, bridge) {
       return dispatch('spectral_resolution_request', {}, 'spectr-native-resolution')
         .then(result => {
           if (!result.ok) throw new Error(result.payload?.error || 'resolution unavailable');
-          requestAnimationFrame(() => emit(
-            'spectral_resolution', result.payload, 'spectr-spectral-resolution'));
+          // Pending: the processor is not prepared yet; the native tick
+          // publishes the resolution once it is.
+          if (!result.payload?.pending)
+            requestAnimationFrame(() => emit(
+              'spectral_resolution', result.payload, 'spectr-spectral-resolution'));
           return { ok: true, payload: { ok: true } };
         });
     }
@@ -11766,16 +11769,18 @@ function restoreMaterializedLayout(node, bridge) {
         }),
         dispatch('spectral_resolution_request', {}, 'spectr-native-resolution').then(result => {
           if (!result.ok) throw new Error(result.payload?.error || 'resolution unavailable');
-          requestAnimationFrame(() => emit(
-            'spectral_resolution', result.payload,
-            'spectr-spectral-resolution'));
+          if (!result.payload?.pending)
+            requestAnimationFrame(() => emit(
+              'spectral_resolution', result.payload,
+              'spectr-spectral-resolution'));
         }),
       ]);
       return ready.then(() => ({ ok: true, payload: { ok: true } }));
     }
     if (type === 'spectral_resolution_request') {
       return dispatch(type, payload, id).then(result => {
-        if (result.ok) emit('spectral_resolution', result.payload, 'spectr-spectral-resolution');
+        if (result.ok && !result.payload?.pending)
+          emit('spectral_resolution', result.payload, 'spectr-spectral-resolution');
         return result;
       });
     }

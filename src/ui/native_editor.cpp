@@ -976,6 +976,7 @@ std::unique_ptr<editor_view::View> Spectr::create_native_editor_() {
     native_modulation_controls_key_ = -1;
     native_modulation_field_shown_ = false;
     native_freeze_display_ = -1;
+    native_resolution_key_ = -1;
 
     if (!native_editor_handlers_registered_) {
         register_spectr_editor_handlers(
@@ -983,21 +984,21 @@ std::unique_ptr<editor_view::View> Spectr::create_native_editor_() {
         native_editor_bridge_.add_handler(
             "spectral_resolution_request",
             [this](const choc::value::ValueView&) {
-                pulp::signal::SpectralBandResolution report;
-                if (!spectral_resolution(report))
-                    return pulp::view::EditorBridge::err_response(
-                        "spectral resolution unavailable");
-                auto payload = choc::value::createObject("SpectrEditorResolution");
-                payload.addMember("represented_bands",
-                    static_cast<std::int32_t>(report.represented_bands));
-                payload.addMember("active_bands",
-                    static_cast<std::int32_t>(report.active_bands));
-                payload.addMember("fully_represented", report.fully_represented());
-                payload.addMember("fft_size", static_cast<std::int32_t>(report.fft_size));
-                payload.addMember("sample_rate", static_cast<double>(report.sample_rate));
-                payload.addMember("min_hz", static_cast<double>(viewport().min_hz));
-                payload.addMember("max_hz", static_cast<double>(viewport().max_hz));
-                return pulp::view::EditorBridge::ok_response(payload);
+                // Before the processor is prepared there is no sample rate to
+                // resolve against. That is a normal state (an editor a host
+                // opens before activating the plug-in), not an error: answer
+                // "pending", and the tick publishes the resolution once the
+                // processor is prepared.
+                SpectralResolutionSnapshot snapshot;
+                if (!spectral_resolution_snapshot_(snapshot)) {
+                    auto pending = choc::value::createObject("SpectrEditorResolution");
+                    pending.addMember("pending", true);
+                    return pulp::view::EditorBridge::ok_response(pending);
+                }
+                // The key is deliberately not recorded here: only the tick's
+                // dispatch advances it, so a response the UI rejects is retried.
+                return pulp::view::EditorBridge::ok_response(
+                    *make_spectral_resolution_payload_(snapshot));
             });
         // A read for the editor's first render: the header's level knobs
         // (Intensity, Mix, Auto Gain, Trim) start at the processor's values
@@ -1563,6 +1564,55 @@ void Spectr::publish_freeze_display_() {
             "spectr-freeze-display", "spectr-native-freeze-display");
     } catch (const std::exception& error) {
         pulp::runtime::log_error("[Spectr native] freeze display rejected: {}", error.what());
+    }
+}
+
+std::optional<choc::value::Value> Spectr::make_spectral_resolution_payload_(
+    const SpectralResolutionSnapshot& snapshot) {
+    const auto& report = snapshot.report;
+    auto payload = choc::value::createObject("SpectrEditorResolution");
+    payload.addMember("represented_bands", static_cast<std::int32_t>(report.represented_bands));
+    payload.addMember("active_bands", static_cast<std::int32_t>(report.active_bands));
+    payload.addMember("fully_represented", report.fully_represented());
+    payload.addMember("fft_size", static_cast<std::int32_t>(report.fft_size));
+    payload.addMember("sample_rate", static_cast<double>(report.sample_rate));
+    payload.addMember("min_hz", static_cast<double>(snapshot.min_hz));
+    payload.addMember("max_hz", static_cast<double>(snapshot.max_hz));
+    return payload;
+}
+
+std::int64_t Spectr::spectral_resolution_key_(const SpectralResolutionSnapshot& snapshot) {
+    const auto& report = snapshot.report;
+    // What the disclosure shows: a change in any of these is a new publication.
+    std::uint64_t key = 1469598103934665603ull;
+    const auto mix = [&key](std::uint64_t v) { key = (key ^ v) * 1099511628211ull; };
+    mix(static_cast<std::uint64_t>(report.represented_bands));
+    mix(static_cast<std::uint64_t>(report.active_bands));
+    mix(static_cast<std::uint64_t>(report.fft_size));
+    mix(static_cast<std::uint64_t>(report.sample_rate));
+    mix(static_cast<std::uint64_t>(snapshot.min_hz * 1000.0));
+    mix(static_cast<std::uint64_t>(snapshot.max_hz * 1000.0));
+    return static_cast<std::int64_t>(key & 0x7fffffffffffffffull);
+}
+
+void Spectr::publish_spectral_resolution_() {
+    if (!native_scripted_ui_ || !native_scripted_ui_->bridge()) return;
+    // Unavailable (not prepared yet), or already shown: nothing to send.
+    SpectralResolutionSnapshot snapshot;
+    if (!spectral_resolution_snapshot_(snapshot)) return;
+    const std::int64_t key = spectral_resolution_key_(snapshot);
+    if (key == native_resolution_key_) return;
+    auto payload = make_spectral_resolution_payload_(snapshot);
+    if (!payload) return;
+    try {
+        native_scripted_ui_->bridge()->dispatch_native_message(
+            "__spectrPublishNativeMessage", "spectral_resolution", *payload,
+            "spectr-spectral-resolution", "spectr-native-spectral-resolution");
+        // Recorded only after the dispatch succeeded, so a transient failure
+        // is retried on the next tick.
+        native_resolution_key_ = key;
+    } catch (const std::exception& error) {
+        pulp::runtime::log_error("[Spectr native] spectral resolution rejected: {}", error.what());
     }
 }
 
@@ -3958,6 +4008,7 @@ bool Spectr::tick_native_analyzer_(float dt) {
     }
     publish_modulation_frame_();
     publish_freeze_display_();
+    publish_spectral_resolution_();
 
     // Audio arrives in host time, independently of the animation clock. A
     // long render frame can make HostFramePump report a nominal resume dt;
