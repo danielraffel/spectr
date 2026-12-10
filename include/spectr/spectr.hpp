@@ -1811,6 +1811,15 @@ private:
                              float value, bool emit_gesture = true);
     static void param_sync_trampoline_(void* ctx, const ParamSyncTask&) noexcept;
 
+    /// The report and the viewport it was designed against, read together
+    /// under processing_state_mutex_ so the key and the payload derive from
+    /// one revision.
+    struct SpectralResolutionSnapshot {
+        pulp::signal::SpectralBandResolution report;
+        float min_hz = 0.0f;
+        float max_hz = 0.0f;
+    };
+    [[nodiscard]] bool spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) const noexcept;
 #if defined(SPECTR_NATIVE_EDITOR)
     // Matches Pulp's framework-reserved `PLST` command in pending pulp#7712.
     // Keeping the consumer on the existing registry surface lets the current
@@ -1989,15 +1998,6 @@ private:
     /// The spectral-resolution disclosure: built from the prepared processor,
     /// or nullopt before it is prepared. Published on change from the tick,
     /// so an editor opened before the host activated the plug-in still gets it.
-    /// The report and the viewport it was designed against, read together
-    /// under processing_state_mutex_ so the key and the payload derive from
-    /// one revision.
-    struct SpectralResolutionSnapshot {
-        pulp::signal::SpectralBandResolution report;
-        float min_hz = 0.0f;
-        float max_hz = 0.0f;
-    };
-    [[nodiscard]] bool spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) const noexcept;
     static std::optional<choc::value::Value> make_spectral_resolution_payload_(
         const SpectralResolutionSnapshot& snapshot);
     static std::int64_t spectral_resolution_key_(const SpectralResolutionSnapshot& snapshot);

@@ -279,9 +279,10 @@ TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once
       // Observe what the adapter delivers to subscribers, not the native
       // publish global: the adapter's pending guards sit in front of its
       // local emit.
-      window.pulp.on('spectral_resolution', payload => {
+      window.pulp.on('spectral_resolution', message => {
         globalThis.__spectrResolutionPublications += 1;
-        globalThis.__spectrResolutionRate = payload && payload.sample_rate;
+        globalThis.__spectrResolutionRate =
+          message && message.payload && message.payload.sample_rate;
       });
       globalThis.__spectrReadyOutcome = 'waiting';
       globalThis.__spectrRequestOutcome = 'waiting';
