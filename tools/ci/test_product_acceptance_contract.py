@@ -83,8 +83,33 @@ config = tomllib.loads(config_text)
 pin = json.loads((ROOT / "tools/ci/pulp-sdk-release.json").read_text())
 cmake = (ROOT / "CMakeLists.txt").read_text()
 package = (ROOT / "package.sh").read_text()
+
+def generated_path_declaration_is_live():
+    """Every declared generated path names a required check and a step that exists, runs
+    on every non-docs run, and invokes the replay verifier; its proof inputs exist."""
+    declared = config.get("review", {}).get("generated_paths", [])
+    required = set(config.get("governance", {}).get("required_status_checks", []))
+    if not declared:
+        return False
+    for item in declared:
+        if set(item) != {"path", "proof_check", "proof_step", "proof_inputs"}:
+            return False
+        if item["proof_check"] not in required or not (ROOT / item["path"]).is_file():
+            return False
+        if not item["proof_inputs"] or not all((ROOT / rel).is_file() for rel in item["proof_inputs"]):
+            return False
+        match = re.search(r"(?m)^      - name: " + re.escape(item["proof_step"]) + r"\s*$\n((?:        .*\n|\n)*)",
+                          workflow)
+        if not match or "if: steps.scope.outputs.docs_only != 'true'" not in match.group(1):
+            return False
+        if "tools/ci/verify_materialized_replay.py" not in match.group(1):
+            return False
+    return True
+
+
 checks = {
     "exact name": "name: Spectr M5 Product Acceptance" in workflow,
+    "generated-path declarations stay tied to a live replay proof step": generated_path_declaration_is_live(),
     # The gate runs on demand and on a PR into main -- and on nothing else. A
     # push or schedule trigger would put an unattended 120-minute build on a
     # SHARED self-hosted Mac with no PR to bound it, which is what "manual
