@@ -1716,7 +1716,8 @@ if(SPECTR_VELLUM_EDITOR_PACKAGE)
         test/test_vellum_editor_model.cpp
         test/test_vellum_editor_gpu.cpp
         test/test_vellum_audio_display.cpp
-        test/test_vellum_app_updates.cpp)
+        test/test_vellum_app_updates.cpp
+        test/test_vellum_header_layout.cpp)
     target_link_libraries(Spectr-vellum-editor-test PRIVATE
         ${SPECTR_NATIVE_CORE_TARGET} SpectrVellumEditor Catch2::Catch2WithMain)
     spectr_configure_native_target(Spectr-vellum-editor-test)
