@@ -2,8 +2,8 @@
   "schema": "spectr-owned-app-runtime-surface-allowlist-v1",
   "version": 1,
   "artifact": {
-    "sha256": "03d156cd3c994860a0083e0883afa8c1d2dcfa251c9d7bf0687415c3a20dc78a",
-    "bytes": 1170100
+    "sha256": "262df1b86ca9acc9ab421c8183a38b04b7a70cd627d55ca00d4412fe3c15deb5",
+    "bytes": 1170012
   },
   "objects": {
     "window": {

@@ -65,16 +65,15 @@ def edits(face):
         '    return () => { globalThis.__spectrShowTracingBadge = void 0; };\n'
         '  }, []);\n'
         '  if (!shown) return null;\n'
-        '  // Centred on the header controls\' line (21.5 in the design), in the\n'
+        '  // Below the header controls, in the\n'
         '  // face the captions resolve to, right-aligned like Pulp\'s own pill.\n'
         '  return /* @__PURE__ */ React.createElement("div", {\n'
         '    "data-spectr-tracing-badge": true,\n'
         '    "aria-hidden": true,\n'
         '    // Sized explicitly: an absolutely positioned box does not size\n'
         '    // itself to its text here. 9 glyphs of 10px mono is 54px; 66 wide\n'
-        '    // at right 8 starts at 1246, clear of the zoom readout\'s text up\n'
-        '    // to "10.00x zoom" (which ends at 1242).\n'
-        '    style: { position: "absolute", right: 8, top: 11.5, width: 66, height: 20,\n'
+        '    // at right 8 keeps the debug badge aligned with the header.\n'
+        '    style: { position: "absolute", right: 8, top: 44, width: 66, height: 20,\n'
         '      display: "flex", alignItems: "center", justifyContent: "center",\n'
         '      boxSizing: "border-box", borderRadius: 10,\n'
         '      background: "rgba(20,20,24,0.86)", pointerEvents: "none",\n'
@@ -100,6 +99,33 @@ def escaped(value):
 
 def main():
     raw = open(PATH, encoding="utf-8").read()
+    badge_start = escaped('function SpectrTracingBadge() {')
+    if raw.count(badge_start) == 1:
+        start = raw.index(badge_start)
+        end = raw.index(escaped('function SpectrZoomReadout('), start)
+        badge = raw[start:end]
+        old_position = 'right: 8, top: 11.5, width: 66'
+        new_position = 'right: 8, top: 44, width: 66'
+        if badge.count(new_position) == 1:
+            print("already applied  tracing badge clears the controls")
+            return 0
+        if badge.count(old_position) != 1:
+            sys.exit("FAIL: unexpected tracing badge placement")
+        badge = badge.replace(old_position, new_position, 1)
+        badge = badge.replace(
+            escaped("Centred on the header controls' line (21.5 in the design), in the"),
+            escaped("Below the header controls, in the"),
+        )
+        badge = badge.replace(
+            escaped('    // at right 8 starts at 1246, clear of the zoom readout\'s text up\n'
+                    '    // to "10.00x zoom" (which ends at 1242).\n'),
+            escaped('    // at right 8 keeps the debug badge aligned with the header.\n'),
+        )
+        raw = raw[:start] + badge + raw[end:]
+        with open(PATH, "w", encoding="utf-8") as handle:
+            handle.write(raw)
+        print("applied         tracing badge clears the controls")
+        return 0
     applied = already = 0
     for label, old, new in edits(bound_mono_face(json.loads(raw))):
         if old in new and label != 'the tracing badge is a header leaf':
