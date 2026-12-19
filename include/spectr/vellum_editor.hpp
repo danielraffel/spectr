@@ -16,6 +16,8 @@ public:
     ~RootView() override;
 
     pulp::format::ViewSize editor_view_size() const;
+    bool editor_defers_presentation() const;
+    bool editor_content_ready() const;
     void editor_opened();
     void editor_idle();
     void editor_closing();
