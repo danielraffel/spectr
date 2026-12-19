@@ -4229,6 +4229,20 @@ pulp::format::ViewSize RootView::editor_view_size() const {
     return processor_.view_size();
 }
 
+bool RootView::editor_defers_presentation() const {
+    // The Vellum editor session does not use Pulp's legacy ViewBridge.
+    // Keep the same host override and first-frame test control.
+    const char* order = std::getenv("PULP_EDITOR_OPEN");
+    return !order || std::string_view(order) != "view-first";
+}
+
+bool RootView::editor_content_ready() const {
+    const auto& session = processor_.native_scripted_ui_;
+    return processor_.native_editor_root_ == this && session &&
+           processor_.native_document_load_reported_ && session->bridge() &&
+           !session->document_load_pending() && !processor_.native_session_failed_;
+}
+
 void RootView::editor_opened() {
     if (!processor_.native_editor_root_)
         processor_.mount_native_editor_(*this, env_);
