@@ -20,11 +20,8 @@ def verify_recipe(root: Path, ref: str, expected_sha: str) -> None:
         raise SystemExit(
             f"Pulp recipe checkout mismatch: expected {expected_sha}, got {actual_sha}"
         )
-    # Resolve only the fully qualified tag namespace.  An unqualified
-    # revision lets a same-named branch satisfy the check when the release tag
-    # is absent, which would make the recipe identity depend on ref lookup
-    # order rather than the reviewed tag.
-    tag_sha = git(root, "rev-parse", "--verify", f"refs/tags/{ref}^{{commit}}")
+    tag_object = git(root, "show-ref", "--hash", "--verify", f"refs/tags/{ref}")
+    tag_sha = git(root, "rev-parse", "--verify", f"{tag_object}^{{commit}}")
     if tag_sha != expected_sha:
         raise SystemExit(
             f"Pulp recipe tag mismatch: {ref} resolves to {tag_sha}, expected {expected_sha}"

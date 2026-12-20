@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Static, non-dispatching checks for Spectr's local-first acceptance lane."""
+from functools import lru_cache
 from pathlib import Path
-import json, re, subprocess, sys, tempfile, tomllib
+import json, os, re, subprocess, sys, tempfile, tomllib
 from validate_release_sdk import (cmake_bool, feature_mismatches, missing_targets,
                                   ui_mode_problems, vellum_editor_problems)
 from cmake_parse_check import scan as cmake_scan, PLANTS as CMAKE_PLANTS
@@ -36,12 +37,63 @@ workflow_commands = "\n".join(
 release_workflow = (ROOT / ".github/workflows/release.yml").read_text()
 
 
+@lru_cache
+def release_steps(text):
+    """Read the executable release steps in workflow order."""
+    document = json.loads(subprocess.check_output(
+        ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"],
+        input=text, text=True,
+    ))
+    return document["jobs"]["publish"]["steps"]
+
+
 def workflow_step(text, name):
-    """The body of the step called `name`, or "" when there is none."""
-    match = re.search(
-        r"(?m)^      - name: " + re.escape(name) + r"\s*$\n((?:        .*\n|\n)*)",
-        text)
-    return match.group(1) if match else ""
+    return next((step.get("run", "") for step in release_steps(text)
+                 if step.get("name") == name and "if" not in step
+                 and not step.get("continue-on-error", False)), "")
+
+
+def release_checkout_guard_cases():
+    name = "Validate the dispatched release workflow checkout"
+    steps = release_steps(release_workflow)
+    if not any(first.get("name") == name
+               and second.get("name") == "Check out the pinned Pulp installer recipe"
+               for first, second in zip(steps, steps[1:])):
+        return False
+    guard = workflow_step(release_workflow, name)
+    if not guard:
+        return False
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "CMakeLists.txt").write_text("project(Spectr VERSION 1.2.3)\n")
+        git = root / "git"
+        git.write_text("""#!/bin/bash
+case "$1" in
+    rev-parse) echo fixture-head ;;
+    status) exit "${FIXTURE_STATUS:-0}" ;;
+    *) exit 2 ;;
+esac
+""")
+        git.chmod(0o755)
+
+        def run(ref, status="0", head="fixture-head"):
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", GITHUB_REF=ref,
+                       GITHUB_SHA=head, FIXTURE_STATUS=status, GITHUB_REF_NAME="release/v1.2.3")
+            return subprocess.run(["bash", "-c", guard], cwd=root, env=env,
+                                  capture_output=True, text=True).returncode
+
+        branch = "refs/heads/release/v1.2.3"
+        return (run(branch) == 0 and run("refs/tags/release/v1.2.3") != 0
+                and run(branch, status="1") != 0 and run(branch, head="other-head") != 0)
+
+
+def has_recipe_verifier(text):
+    run = workflow_step(text, "Check out the pinned Pulp installer recipe")
+    return bool(re.search(
+        r'(?m)^python3 "\$GITHUB_WORKSPACE/tools/ci/verify_pulp_recipe\.py" \\$'
+        r'\n\s+--root "\$pulp_root" --ref "\$PULP_ROOT_REF" --sha "\$PULP_ROOT_SHA"$',
+        run,
+    ))
 
 
 def recipe_verifier_rejects_mismatch():
@@ -132,7 +184,7 @@ def recipe_verifier_tag_cases():
 
         good_light = run("v-light").returncode == 0
         good_annotated = run("v-annotated").returncode == 0
-        subprocess.run(["git", "-C", str(root), "checkout", "-qb", "v-missing"], check=True)
+        subprocess.run(["git", "-C", str(root), "checkout", "-qb", "refs/tags/v-missing"], check=True)
         missing_tag = run("v-missing").returncode != 0
         return good_light and good_annotated and missing_tag
 
@@ -364,37 +416,25 @@ checks = {
     "release recipe commit matches SDK pin": (
         (m := re.search(r"(?m)^      PULP_ROOT_SHA: ([0-9a-f]{40})$", release_workflow))
         is not None and m.group(1) == pin["source_git_sha"]),
-    "workflow checkout is validated before recipe helper execution": (
-        release_workflow.index("Validate the dispatched release workflow checkout")
-        < release_workflow.index("Check out the pinned Pulp installer recipe")
-        and all(x in "\n".join(
-            line for line in workflow_step(
-                release_workflow, "Validate the dispatched release workflow checkout").splitlines()
-                if not line.lstrip().startswith("#"))
-            for x in ("git rev-parse HEAD", '== \"$GITHUB_SHA\"',
-                      'GITHUB_REF_NAME" == "release/v$version'))),
-    "tagged product pin must match the verified recipe pin": (
-        "tagged_pulp_ref" in release_workflow
-        and '[[ "$tagged_pulp_ref" == "$PULP_ROOT_REF" ]]' in release_workflow
-        and '[[ "$tagged_pulp_sha" == "$PULP_ROOT_SHA" ]]' in release_workflow),
-    "release verifies the recipe tag and checkout before use": (
-        all(x in workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
-            for x in (
-                'git -C "$pulp_root" checkout --detach "$PULP_ROOT_SHA"',
-                'verify_pulp_recipe.py',
-                '--root "$pulp_root" --ref "$PULP_ROOT_REF" --sha "$PULP_ROOT_SHA"'))
-        and workflow_step(release_workflow, "Check out the pinned Pulp installer recipe").index(
-            'verify_pulp_recipe.py')
-        < release_workflow.index('"$RUNNER_TEMP/pulp-$GITHUB_RUN_ID/tools/ci/governed-build.sh"')),
+    "workflow checkout guard rejects tag dispatch, wrong HEAD and failed git status":
+        release_checkout_guard_cases(),
+    "tagged product pin must match the verified recipe pin": all(
+        term in workflow_step(release_workflow, "Select the exact tagged product source")
+        for term in ('json.loads', "'PULP_ROOT_REF'", "'PULP_ROOT_SHA'",
+                     're.fullmatch(pattern, value)', 'value != os.environ[env]')),
+    "release verifies the recipe after checking out the exact commit":
+        has_recipe_verifier(release_workflow)
+        and workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
+        .index('git -C "$pulp_root" checkout --detach "$PULP_ROOT_SHA"')
+        < workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
+        .index('verify_pulp_recipe.py'),
     "recipe verifier rejects a mismatched checkout before use": recipe_verifier_rejects_mismatch(),
     "recipe verifier accepts real lightweight and annotated tags and rejects a same-named branch":
         recipe_verifier_tag_cases(),
-    "recipe verification command is executable, not comment-only": (
-        "verify_pulp_recipe.py" in "\n".join(
-            line for line in workflow_step(
-                release_workflow, "Check out the pinned Pulp installer recipe").splitlines()
-                if not line.lstrip().startswith("#"))
-    ),
+    "recipe verification check rejects a disabled invocation": not has_recipe_verifier(
+        release_workflow.replace(
+            '          python3 "$GITHUB_WORKSPACE/tools/ci/verify_pulp_recipe.py"',
+            '          # python3 "$GITHUB_WORKSPACE/tools/ci/verify_pulp_recipe.py"')),
     "source root authority": ("rev-parse --show-toplevel" in cmake
                               and "_spectr_git_root STREQUAL _spectr_source_root" in cmake),
     "package rechecks exact head": ("SPECTR_SHA_AFTER_BUILD" in package
@@ -488,10 +528,10 @@ checks = {
         enables_aax("cmake -S . -B b -DPULP_ENABLE_AAX=ON")
         and enables_aax("cmake -DPULP_AAX_SDK_DIR=/x"),
     "the release packages with SPECTR_AAX_SIGNED pinned empty":
-        re.search(r'(?m)^          SPECTR_AAX_SIGNED: ""\s*$',
-                  workflow_step(release_workflow,
-                                "Sign, notarize and verify the installer"))
-        is not None,
+        any(step.get("name") == "Sign, notarize and verify the installer"
+            and step.get("env", {}).get("SPECTR_AAX_SIGNED") == ""
+            for step in release_steps(release_workflow)),
+
     "the acceptance gate selects the AAX option rows":
         {"^Spectr-aax-option$", "^Spectr-aax-configure$"}
         <= set(acceptance_patterns),
