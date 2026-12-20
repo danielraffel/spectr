@@ -59,10 +59,10 @@ concurrency:
 
 jobs:
   product-acceptance:
-    # Fork pull requests do not run on this lane. Its TartCI VM is ephemeral,
-    # but it boots with the host's shared ccache and configure-check cache
-    # mounted writable, and later trusted jobs (this repo's and Pulp's) read
-    # them; fork code must not write there. There is no GitHub-hosted fallback.
+    # Fork pull requests do not run on this lane. The managed TartCI
+    # spectr-gate profile isolates guest writes from host caches. Check the
+    # actual mounts before invoking source from any admitted checkout.
+    # There is no GitHub-hosted fallback.
     # A skipped job would report the required check as passing, so a fork PR's
     # skipped job carries a different name: `Spectr M5 product-acceptance gate`
     # stays unreported and the PR cannot land until a maintainer, after review,
@@ -75,6 +75,36 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_NODEPEND: "1"
     steps:
+      - name: Gate - shared runner caches deny writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import errno
+          import os
+          from pathlib import Path
+          import tempfile
+
+          mount = Path("/Volumes/My Shared Files")
+          for name in ("ccache", "ccache-shared", "configure-checks"):
+              path = mount / name
+              try:
+                  path.stat()
+              except FileNotFoundError:
+                  print(f"{name}: shared cache not mounted")
+                  continue
+              try:
+                  fd, probe = tempfile.mkstemp(dir=path, prefix=".spectr-cache-probe-")
+              except OSError as error:
+                  if error.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+                      raise
+                  print(f"{name}: shared cache denied a write")
+              else:
+                  os.close(fd)
+                  Path(probe).unlink()
+                  raise SystemExit(f"{name}: shared cache is writable")
+          PY
+
       - name: Check out exact admitted Spectr head
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -190,32 +220,39 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pin="$GITHUB_WORKSPACE/tools/ci/pulp-sdk-release.json"
-          sdk_tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["release_tag"])' "$pin")"
-          sdk_asset="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset"])' "$pin")"
-          sdk_digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["asset_sha256"])' "$pin")"
-          sdk_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_git_sha"])' "$pin")"
           acceptance_root="$RUNNER_TEMP/spectr-product-acceptance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          sdk_unpack="$acceptance_root/sdk-unpack"
-          build_dir="$acceptance_root/build"
-          mkdir -p "$sdk_unpack" "$build_dir"
-          archive="$acceptance_root/$sdk_asset"
-          curl --fail --location --retry 3 --output "$archive" \
-            "https://github.com/Generous-Corp/pulp/releases/download/$sdk_tag/$sdk_asset"
-          printf '%s  %s\n' "$sdk_digest" "$archive" | shasum -a 256 --check
-          tar -xzf "$archive" -C "$sdk_unpack"
-          marker_count="$(find "$sdk_unpack" -maxdepth 3 -name sdk-provenance.json -type f | wc -l | tr -d ' ')"
-          [[ "$marker_count" == "1" ]] || {
-            echo "expected one extracted SDK provenance marker, found $marker_count" >&2
-            exit 1
+          fetch_sdk() {
+            local pin="$1" sdk_unpack="$2" prefix="$3"
+            local validated sdk_tag sdk_asset sdk_digest sdk_sha archive sdk_marker
+            validated=$(python3 tools/ci/validate_release_sdk.py --pin "$pin" --pin-only)
+            sdk_tag=$(jq -er .release_tag <<< "$validated")
+            sdk_asset=$(jq -er .asset <<< "$validated")
+            sdk_digest=$(jq -er .asset_sha256 <<< "$validated")
+            sdk_sha=$(jq -er .source_git_sha <<< "$validated")
+            mkdir -p "$sdk_unpack"
+            archive="$sdk_unpack/pulp-sdk.tar.gz"
+            curl --fail --location --retry 3 --output "$archive" \
+              "https://github.com/Generous-Corp/pulp/releases/download/$sdk_tag/$sdk_asset"
+            printf '%s  %s\n' "$sdk_digest" "$archive" | shasum -a 256 --check
+            tar -xzf "$archive" -C "$sdk_unpack"
+            [[ "$(find "$sdk_unpack" -maxdepth 3 -name sdk-provenance.json -type f | wc -l | tr -d ' ')" == 1 ]]
+            sdk_marker="$(find "$sdk_unpack" -maxdepth 3 -name sdk-provenance.json -type f -print -quit)"
+            {
+              echo "${prefix}_ROOT=$(dirname "$sdk_marker")"
+              echo "${prefix}_SHA=$sdk_sha"
+            } >> "$GITHUB_ENV"
           }
-          sdk_marker="$(find "$sdk_unpack" -maxdepth 3 -name sdk-provenance.json -type f -print -quit)"
-          sdk_root="$(dirname "$sdk_marker")"
+          fetch_sdk tools/ci/pulp-sdk-release.json "$acceptance_root/sdk-unpack" PULP_SDK
+          legacy_pin=tools/ci/pulp-sdk-legacy-test.json
+          if [[ ! -f "$legacy_pin" ]]; then
+            legacy_pin=tools/ci/pulp-sdk-release.json
+          fi
+          fetch_sdk "$legacy_pin" "$acceptance_root/legacy-sdk-unpack" SPECTR_LEGACY_SDK
           {
+            echo "SPECTR_LEGACY_SDK_PIN=$legacy_pin"
             echo "SPECTR_ACCEPTANCE_ROOT=$acceptance_root"
-            echo "SPECTR_BUILD_DIR=$build_dir"
-            echo "PULP_SDK_ROOT=$sdk_root"
-            echo "PULP_SDK_SHA=$sdk_sha"
+            echo "SPECTR_BUILD_DIR=$acceptance_root/build"
+            echo "SPECTR_VELLUM_BUILD_DIR=$acceptance_root/vellum-build"
           } >> "$GITHUB_ENV"
 
       - name: Gate - Spectr M5 product acceptance Release configure and provenance
@@ -224,19 +261,30 @@ jobs:
         run: |
           set -euo pipefail
           # The standalone scenario seams (layout dumps, scripted menus and
-          # drags) drive the native editor host and do not reach the Vellum
-          # host yet, so this suite builds the native editor explicitly. The
-          # released darwin-arm64 package hosts the editor with Vellum.
+          # drags) drive the native editor host, so this build keeps the native
+          # editor selected. The Vellum package is qualified in its own build
+          # tree below; mixing the two would make these probes unmeasured.
           cmake -S "$GITHUB_WORKSPACE" -B "$SPECTR_BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
-            -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
+            -DPulp_DIR="$SPECTR_LEGACY_SDK_ROOT/lib/cmake/Pulp" \
             -DSPECTR_ENABLE_TEST_SEAMS=ON \
-            -DSPECTR_VELLUM_EDITOR_PACKAGE=OFF \
-            -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
-            -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA"
+            -DSPECTR_EXPECTED_PULP_SDK_SHA="$SPECTR_LEGACY_SDK_SHA" \
+            -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA" \
+            -DSPECTR_VELLUM_EDITOR_PACKAGE=OFF
           python3 tools/ci/validate_release_sdk.py \
-            --sdk-root "$PULP_SDK_ROOT" --build-dir "$SPECTR_BUILD_DIR" \
-            --pin tools/ci/pulp-sdk-release.json --product-sha "$GITHUB_SHA"
+            --sdk-root "$SPECTR_LEGACY_SDK_ROOT" --build-dir "$SPECTR_BUILD_DIR" \
+            --pin "$SPECTR_LEGACY_SDK_PIN" --product-sha "$GITHUB_SHA"
+          cmake -S "$GITHUB_WORKSPACE" -B "$SPECTR_VELLUM_BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
+            -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
+            -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA" \
+            -DSPECTR_ENABLE_TEST_SEAMS=ON \
+            -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
+          python3 tools/ci/validate_release_sdk.py \
+            --sdk-root "$PULP_SDK_ROOT" --build-dir "$SPECTR_VELLUM_BUILD_DIR" \
+            --pin tools/ci/pulp-sdk-release.json --product-sha "$GITHUB_SHA" \
+            --require-vellum-editor
 
       # A `ctest -R '(a|b|c)'` alternation hides a dead alternative: if `b`
       # matches nothing, ctest runs `a` and `c` and exits 0, and the tests
@@ -276,6 +324,16 @@ jobs:
             Spectr-test Spectr-native-n1-test Spectr-editor-authority-test \
             Spectr-artifact-test Spectr-native-standalone-artifact-test \
             Spectr-native-shot Spectr-au-routes-probe Spectr-au-probe-state-test
+
+      - name: Gate - Spectr M5 Vellum editor package
+        if: steps.scope.outputs.docs_only != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "$SPECTR_VELLUM_BUILD_DIR" --parallel 4 --target \
+            Spectr-vellum-editor-test
+          ctest --test-dir "$SPECTR_VELLUM_BUILD_DIR" --output-on-failure \
+            --no-tests=error -R '^Vellum:'
 
       # MUST run after the build: catch_discover_tests registers Catch2 cases
       # in a POST_BUILD step, so before the build the ctest list holds only the

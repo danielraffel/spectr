@@ -119,20 +119,41 @@ def cache_values(path):
         result[key] = value
     return result
 
+def read_sdk_pin(path):
+    pin = json.loads(path.read_text(encoding="utf-8"))
+    patterns = {
+        "asset": r"pulp-sdk-darwin-arm64\.tar\.gz",
+        "asset_sha256": r"[0-9a-f]{64}",
+        "platform": r"darwin-arm64",
+        "release_tag": r"v[0-9]+\.[0-9]+\.[0-9]+",
+        "source_git_sha": r"[0-9a-f]{40}",
+    }
+    if not isinstance(pin, dict) or pin.keys() != patterns.keys():
+        fail("SDK pin must contain exactly the declared fields")
+    for key, pattern in patterns.items():
+        value = pin[key]
+        if not isinstance(value, str) or not re.fullmatch(pattern, value):
+            fail(f"invalid SDK pin field: {key}")
+    return pin
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--sdk-root", type=Path, required=True)
-    parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--sdk-root", type=Path)
+    parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--pin", type=Path, required=True)
-    parser.add_argument("--product-sha", required=True)
+    parser.add_argument("--product-sha")
+    parser.add_argument("--pin-only", action="store_true", help="print a validated SDK pin")
     parser.add_argument("--require-vellum-editor", action="store_true",
                         help="refuse a build without the Vellum-hosted editor")
     args = parser.parse_args()
-    pin = json.loads(args.pin.read_text(encoding="utf-8"))
+    pin = read_sdk_pin(args.pin)
+    if args.pin_only:
+        print(json.dumps(pin))
+        return
+    if args.sdk_root is None or args.build_dir is None or args.product_sha is None:
+        parser.error("--sdk-root, --build-dir and --product-sha are required for build validation")
     version, sha = pin["release_tag"].removeprefix("v"), pin["source_git_sha"]
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", pin["release_tag"]): fail("invalid release tag")
-    if not re.fullmatch(r"[0-9a-f]{40}", sha): fail("source SHA is not full lowercase hex")
-    if not re.fullmatch(r"[0-9a-f]{64}", pin["asset_sha256"]): fail("invalid asset SHA-256")
 
     cache = cache_values(args.build_dir / "CMakeCache.txt")
     if not re.fullmatch(r"[0-9a-f]{40}", args.product_sha): fail("product SHA is not full lowercase hex")
