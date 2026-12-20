@@ -45,7 +45,7 @@ def workflow_step(text, name):
 
 
 def recipe_verifier_rejects_mismatch():
-    """A mismatched checkout fails before the recipe command can run."""
+    """HEAD and tag mismatches fail independently before recipe execution."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         recipe = root / "tools/scripts/build_combined_installer.sh"
@@ -58,19 +58,49 @@ def recipe_verifier_rejects_mismatch():
         subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True)
         subprocess.run(["git", "-C", str(root), "add", "."], check=True)
         subprocess.run(["git", "-C", str(root), "commit", "-qm", "fixture"], check=True)
-        actual = subprocess.check_output(
+        tagged_sha = subprocess.check_output(
             ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
         ).strip()
-        subprocess.run(["git", "-C", str(root), "tag", "v-fixture"], check=True)
-        runner = root / "run-recipe.sh"
-        runner.write_text(
-            f"#!/bin/sh\npython3 {ROOT / 'tools/ci/verify_pulp_recipe.py'} "
-            f"--root {root} --ref v-fixture --sha {'0' * 40} || exit $?\n"
-            f"{recipe}\n"
+        subprocess.run(["git", "-C", str(root), "tag", "v-fixture", tagged_sha], check=True)
+
+        def run(expected_sha):
+            marker.unlink(missing_ok=True)
+            runner = root / "run-recipe.sh"
+            runner.write_text(
+                f"#!/bin/sh\npython3 {ROOT / 'tools/ci/verify_pulp_recipe.py'} "
+                f"--root {root} --ref v-fixture --sha {expected_sha} || exit $?\n"
+                f"{recipe}\n"
+            )
+            runner.chmod(0o755)
+            result = subprocess.run([str(runner)], capture_output=True, text=True)
+            return result, marker.exists()
+
+        # The checkout HEAD differs while the reviewed tag still matches.
+        (root / "head-mismatch.txt").write_text("head mismatch\n")
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "head mismatch"], check=True)
+        head_mismatch, head_ran = run(tagged_sha)
+
+        # The checkout HEAD matches while the tag resolves to another commit.
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", tagged_sha, "--", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", tagged_sha], check=True)
+        (root / "tag-mismatch.txt").write_text("tag mismatch\n")
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "tag mismatch"], check=True)
+        other_sha = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip()
+        subprocess.run(["git", "-C", str(root), "tag", "-f", "v-fixture", other_sha], check=True)
+        subprocess.run(["git", "-C", str(root), "checkout", "-q", tagged_sha], check=True)
+        tag_mismatch, tag_ran = run(tagged_sha)
+        return (
+            head_mismatch.returncode != 0
+            and "checkout mismatch" in head_mismatch.stderr
+            and not head_ran
+            and tag_mismatch.returncode != 0
+            and "tag mismatch" in tag_mismatch.stderr
+            and not tag_ran
         )
-        runner.chmod(0o755)
-        result = subprocess.run([str(runner)], capture_output=True, text=True)
-        return result.returncode != 0 and not marker.exists() and actual != "0" * 40
 
 
 def recipe_verifier_tag_cases():
