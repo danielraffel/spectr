@@ -104,6 +104,33 @@ jobs:
           clean: true
           persist-credentials: false
 
+      - name: Validate the dispatched release workflow checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_head=$(git rev-parse HEAD)
+          [[ "$workflow_head" == "$GITHUB_SHA" ]] || {
+            echo "workflow checkout differs from GITHUB_SHA" >&2
+            exit 1
+          }
+          version=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          match = re.search(r'project\s*\(\s*Spectr\s+VERSION\s+(\d+\.\d+\.\d+)', Path('CMakeLists.txt').read_text())
+          if not match:
+              raise SystemExit('CMakeLists.txt has no Spectr product version')
+          print(match.group(1))
+          PY
+          )
+          [[ "$GITHUB_REF_NAME" == "release/v$version" ]] || {
+            echo "release workflow must run from release/v$version, got $GITHUB_REF_NAME" >&2
+            exit 1
+          }
+          [[ -z "$(git status --porcelain --untracked-files=normal)" ]] || {
+            echo "workflow checkout is dirty" >&2
+            exit 1
+          }
+
       - name: Check out the pinned Pulp installer recipe
         shell: bash
         run: |
@@ -155,6 +182,24 @@ jobs:
           git checkout --detach "$tag_sha"
           head_sha=$(git rev-parse HEAD)
           [[ "$head_sha" == "$tag_sha" ]] || { echo "checked-out HEAD differs from the tag commit" >&2; exit 1; }
+          tagged_pin=$(python3 - <<'PY'
+          import json
+          from pathlib import Path
+          pin = json.loads(Path('tools/ci/pulp-sdk-release.json').read_text())
+          print(pin['release_tag'])
+          print(pin['source_git_sha'])
+          PY
+          )
+          tagged_pulp_ref=$(printf '%s\n' "$tagged_pin" | sed -n '1p')
+          tagged_pulp_sha=$(printf '%s\n' "$tagged_pin" | sed -n '2p')
+          [[ "$tagged_pulp_ref" == "$PULP_ROOT_REF" ]] || {
+            echo "product tag SDK release differs from the verified recipe tag" >&2
+            exit 1
+          }
+          [[ "$tagged_pulp_sha" == "$PULP_ROOT_SHA" ]] || {
+            echo "product tag SDK source differs from the verified recipe commit" >&2
+            exit 1
+          }
           # The Pulp checkout is outside this worktree, so it cannot dirty provenance.
           dirty=$(git status --porcelain --untracked-files=normal)
           [[ -z "$dirty" ]] || { echo "source tree is dirty:" >&2; echo "$dirty" >&2; exit 1; }

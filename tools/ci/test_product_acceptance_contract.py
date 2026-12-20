@@ -73,6 +73,40 @@ def recipe_verifier_rejects_mismatch():
         return result.returncode != 0 and not marker.exists() and actual != "0" * 40
 
 
+def recipe_verifier_tag_cases():
+    """Exercise good tags and reject a same-named branch without a tag."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        recipe = root / "tools/scripts/build_combined_installer.sh"
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text("#!/bin/sh\nexit 0\n")
+        recipe.chmod(0o755)
+        for args in (("init", "-q"),):
+            subprocess.run(["git", "-C", str(root), *args], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.com"], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "fixture"], check=True)
+        actual = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip()
+        subprocess.run(["git", "-C", str(root), "tag", "v-light"], check=True)
+        subprocess.run(["git", "-C", str(root), "tag", "-a", "v-annotated", "-m", "fixture"], check=True)
+        verifier = ROOT / "tools/ci/verify_pulp_recipe.py"
+
+        def run(ref, sha=actual):
+            return subprocess.run(
+                [sys.executable, str(verifier), "--root", str(root), "--ref", ref, "--sha", sha],
+                capture_output=True, text=True,
+            )
+
+        good_light = run("v-light").returncode == 0
+        good_annotated = run("v-annotated").returncode == 0
+        subprocess.run(["git", "-C", str(root), "checkout", "-qb", "v-missing"], check=True)
+        missing_tag = run("v-missing").returncode != 0
+        return good_light and good_annotated and missing_tag
+
+
 def enables_aax(text):
     """Whether any command line in `text` opts a build into AAX."""
     commands = "\n".join(
@@ -300,6 +334,19 @@ checks = {
     "release recipe commit matches SDK pin": (
         (m := re.search(r"(?m)^      PULP_ROOT_SHA: ([0-9a-f]{40})$", release_workflow))
         is not None and m.group(1) == pin["source_git_sha"]),
+    "workflow checkout is validated before recipe helper execution": (
+        release_workflow.index("Validate the dispatched release workflow checkout")
+        < release_workflow.index("Check out the pinned Pulp installer recipe")
+        and all(x in "\n".join(
+            line for line in workflow_step(
+                release_workflow, "Validate the dispatched release workflow checkout").splitlines()
+                if not line.lstrip().startswith("#"))
+            for x in ("git rev-parse HEAD", '== \"$GITHUB_SHA\"',
+                      'GITHUB_REF_NAME" == "release/v$version'))),
+    "tagged product pin must match the verified recipe pin": (
+        "tagged_pulp_ref" in release_workflow
+        and '[[ "$tagged_pulp_ref" == "$PULP_ROOT_REF" ]]' in release_workflow
+        and '[[ "$tagged_pulp_sha" == "$PULP_ROOT_SHA" ]]' in release_workflow),
     "release verifies the recipe tag and checkout before use": (
         all(x in workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
             for x in (
@@ -310,6 +357,14 @@ checks = {
             'verify_pulp_recipe.py')
         < release_workflow.index('"$RUNNER_TEMP/pulp-$GITHUB_RUN_ID/tools/ci/governed-build.sh"')),
     "recipe verifier rejects a mismatched checkout before use": recipe_verifier_rejects_mismatch(),
+    "recipe verifier accepts real lightweight and annotated tags and rejects a same-named branch":
+        recipe_verifier_tag_cases(),
+    "recipe verification command is executable, not comment-only": (
+        "verify_pulp_recipe.py" in "\n".join(
+            line for line in workflow_step(
+                release_workflow, "Check out the pinned Pulp installer recipe").splitlines()
+                if not line.lstrip().startswith("#"))
+    ),
     "source root authority": ("rev-parse --show-toplevel" in cmake
                               and "_spectr_git_root STREQUAL _spectr_source_root" in cmake),
     "package rechecks exact head": ("SPECTR_SHA_AFTER_BUILD" in package
@@ -339,8 +394,15 @@ checks = {
     "features: a non-object is rejected": bool(feature_mismatches(None)),
     "release requires the Vellum editor": "--require-vellum-editor" in workflow_step(
         release_workflow, "Configure the exact Release build"),
-    "product acceptance does not require the Vellum editor":
-        "--require-vellum-editor" not in workflow,
+    "native acceptance build keeps the native editor host": (
+        "-DSPECTR_VELLUM_EDITOR_PACKAGE=OFF" in workflow
+        and "-B \"$SPECTR_BUILD_DIR\"" in workflow),
+    "Vellum package is qualified in a separate build": (
+        "-B \"$SPECTR_VELLUM_BUILD_DIR\"" in workflow
+        and "-DSPECTR_VELLUM_EDITOR_PACKAGE=ON" in workflow
+        and "--require-vellum-editor" in workflow
+        and "cmake --build \"$SPECTR_VELLUM_BUILD_DIR\"" in workflow
+        and "-R '^Vellum: '" in workflow),
     "vellum: the staged Vellum with the editor on is accepted": not vellum_editor_problems(
         {"SPECTR_VELLUM_EDITOR_PACKAGE": "ON",
          "Vellum_DIR": "/sdk/share/pulp/vellum-sdk/0.2.3/sdk/lib/cmake/Vellum"},

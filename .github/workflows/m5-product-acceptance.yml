@@ -198,7 +198,8 @@ jobs:
           acceptance_root="$RUNNER_TEMP/spectr-product-acceptance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           sdk_unpack="$acceptance_root/sdk-unpack"
           build_dir="$acceptance_root/build"
-          mkdir -p "$sdk_unpack" "$build_dir"
+          vellum_build_dir="$acceptance_root/vellum-build"
+          mkdir -p "$sdk_unpack" "$build_dir" "$vellum_build_dir"
           archive="$acceptance_root/$sdk_asset"
           curl --fail --location --retry 3 --output "$archive" \
             "https://github.com/Generous-Corp/pulp/releases/download/$sdk_tag/$sdk_asset"
@@ -214,6 +215,7 @@ jobs:
           {
             echo "SPECTR_ACCEPTANCE_ROOT=$acceptance_root"
             echo "SPECTR_BUILD_DIR=$build_dir"
+            echo "SPECTR_VELLUM_BUILD_DIR=$vellum_build_dir"
             echo "PULP_SDK_ROOT=$sdk_root"
             echo "PULP_SDK_SHA=$sdk_sha"
           } >> "$GITHUB_ENV"
@@ -224,19 +226,29 @@ jobs:
         run: |
           set -euo pipefail
           # The standalone scenario seams (layout dumps, scripted menus and
-          # drags) drive the native editor host and do not reach the Vellum
-          # host yet, so this suite builds the native editor explicitly. The
-          # released darwin-arm64 package hosts the editor with Vellum.
+          # drags) drive the native editor host, so this build keeps the native
+          # editor selected. The Vellum package is qualified in its own build
+          # tree below; mixing the two would make these probes unmeasured.
           cmake -S "$GITHUB_WORKSPACE" -B "$SPECTR_BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
             -DSPECTR_ENABLE_TEST_SEAMS=ON \
             -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
             -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA" \
-            -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
+            -DSPECTR_VELLUM_EDITOR_PACKAGE=OFF
           python3 tools/ci/validate_release_sdk.py \
             --sdk-root "$PULP_SDK_ROOT" --build-dir "$SPECTR_BUILD_DIR" \
             --pin tools/ci/pulp-sdk-release.json --product-sha "$GITHUB_SHA"
+          cmake -S "$GITHUB_WORKSPACE" -B "$SPECTR_VELLUM_BUILD_DIR" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
+            -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
+            -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA" \
+            -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
+          python3 tools/ci/validate_release_sdk.py \
+            --sdk-root "$PULP_SDK_ROOT" --build-dir "$SPECTR_VELLUM_BUILD_DIR" \
+            --pin tools/ci/pulp-sdk-release.json --product-sha "$GITHUB_SHA" \
+            --require-vellum-editor
 
       # A `ctest -R '(a|b|c)'` alternation hides a dead alternative: if `b`
       # matches nothing, ctest runs `a` and `c` and exits 0, and the tests
@@ -276,6 +288,16 @@ jobs:
             Spectr-test Spectr-native-n1-test Spectr-editor-authority-test \
             Spectr-artifact-test Spectr-native-standalone-artifact-test \
             Spectr-native-shot Spectr-au-routes-probe Spectr-au-probe-state-test
+
+      - name: Gate - Spectr M5 Vellum editor package
+        if: steps.scope.outputs.docs_only != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "$SPECTR_VELLUM_BUILD_DIR" --parallel 4 --target \
+            SpectrVellumEditor Spectr-vellum-editor-test
+          ctest --test-dir "$SPECTR_VELLUM_BUILD_DIR" --output-on-failure \
+            --no-tests=error -R '^Vellum: '
 
       # MUST run after the build: catch_discover_tests registers Catch2 cases
       # in a POST_BUILD step, so before the build the ctest list holds only the
