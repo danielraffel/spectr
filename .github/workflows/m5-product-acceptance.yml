@@ -150,6 +150,10 @@ jobs:
           fi
           python3 tools/ci/verify_materialized_replay.py --base "$base"
 
+      - name: Gate - materialized header chip layout
+        if: steps.scope.outputs.docs_only != 'true'
+        run: python3 tools/test_patch_materialized_header_chip_slot.py
+
       # WP-1's parser-backed authored-source gate is selected by CTest below.
       # Install its lockfile-pinned parser/compiler before configure so the
       # registered test cannot silently become a setup skip on a clean runner.
