@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Static, non-dispatching checks for Spectr's local-first acceptance lane."""
 from pathlib import Path
-import json, re, subprocess, sys, tomllib
+import json, re, subprocess, sys, tempfile, tomllib
 from validate_release_sdk import (cmake_bool, feature_mismatches, missing_targets,
                                   ui_mode_problems, vellum_editor_problems)
 from cmake_parse_check import scan as cmake_scan, PLANTS as CMAKE_PLANTS
@@ -42,6 +42,35 @@ def workflow_step(text, name):
         r"(?m)^      - name: " + re.escape(name) + r"\s*$\n((?:        .*\n|\n)*)",
         text)
     return match.group(1) if match else ""
+
+
+def recipe_verifier_rejects_mismatch():
+    """A mismatched checkout fails before the recipe command can run."""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        recipe = root / "tools/scripts/build_combined_installer.sh"
+        recipe.parent.mkdir(parents=True)
+        marker = root / "recipe-ran"
+        recipe.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        recipe.chmod(0o755)
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.com"], check=True)
+        subprocess.run(["git", "-C", str(root), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "fixture"], check=True)
+        actual = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip()
+        subprocess.run(["git", "-C", str(root), "tag", "v-fixture"], check=True)
+        runner = root / "run-recipe.sh"
+        runner.write_text(
+            f"#!/bin/sh\npython3 {ROOT / 'tools/ci/verify_pulp_recipe.py'} "
+            f"--root {root} --ref v-fixture --sha {'0' * 40} || exit $?\n"
+            f"{recipe}\n"
+        )
+        runner.chmod(0o755)
+        result = subprocess.run([str(runner)], capture_output=True, text=True)
+        return result.returncode != 0 and not marker.exists() and actual != "0" * 40
 
 
 def enables_aax(text):
@@ -268,6 +297,19 @@ checks = {
     "release recipe ref matches SDK pin": (
         (m := re.search(r"(?m)^      PULP_ROOT_REF: (\S+)$", release_workflow))
         is not None and m.group(1) == pin["release_tag"]),
+    "release recipe commit matches SDK pin": (
+        (m := re.search(r"(?m)^      PULP_ROOT_SHA: ([0-9a-f]{40})$", release_workflow))
+        is not None and m.group(1) == pin["source_git_sha"]),
+    "release verifies the recipe tag and checkout before use": (
+        all(x in workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
+            for x in (
+                'git -C "$pulp_root" checkout --detach "$PULP_ROOT_SHA"',
+                'verify_pulp_recipe.py',
+                '--root "$pulp_root" --ref "$PULP_ROOT_REF" --sha "$PULP_ROOT_SHA"'))
+        and workflow_step(release_workflow, "Check out the pinned Pulp installer recipe").index(
+            'verify_pulp_recipe.py')
+        < release_workflow.index('"$RUNNER_TEMP/pulp-$GITHUB_RUN_ID/tools/ci/governed-build.sh"')),
+    "recipe verifier rejects a mismatched checkout before use": recipe_verifier_rejects_mismatch(),
     "source root authority": ("rev-parse --show-toplevel" in cmake
                               and "_spectr_git_root STREQUAL _spectr_source_root" in cmake),
     "package rechecks exact head": ("SPECTR_SHA_AFTER_BUILD" in package
