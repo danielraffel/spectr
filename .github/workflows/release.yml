@@ -78,7 +78,6 @@ jobs:
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PULP_ROOT_REF: v1.211.0
       RELEASE_NOTES_FILE: ${{ inputs.release_notes_file || 'release-notes.md' }}
       WINDOWS_ARM64EC_URL: ${{ inputs.windows_arm64ec_url }}
       WINDOWS_ARM64EC_SHA256: ${{ inputs.windows_arm64ec_sha256 }}
@@ -103,6 +102,34 @@ jobs:
           clean: true
           persist-credentials: false
 
+      - name: Validate the dispatched release workflow checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_head=$(git rev-parse HEAD)
+          [[ "$workflow_head" == "$GITHUB_SHA" ]] || {
+            echo "workflow checkout differs from GITHUB_SHA" >&2
+            exit 1
+          }
+          version=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+          match = re.search(r'project\s*\(\s*Spectr\s+VERSION\s+(\d+\.\d+\.\d+)', Path('CMakeLists.txt').read_text())
+          if not match:
+              raise SystemExit('CMakeLists.txt has no Spectr product version')
+          print(match.group(1))
+          PY
+          )
+          [[ "$GITHUB_REF" == "refs/heads/release/v$version" ]] || {
+            echo "release workflow must run from release/v$version, got $GITHUB_REF" >&2
+            exit 1
+          }
+          dirty=$(git status --porcelain --untracked-files=normal)
+          [[ -z "$dirty" ]] || {
+            echo "workflow checkout is dirty" >&2
+            exit 1
+          }
+
       - name: Check out the pinned Pulp installer recipe
         shell: bash
         run: |
@@ -111,10 +138,20 @@ jobs:
           # release provenance check intentionally treats every untracked
           # entry below the product root as dirty; an in-tree checkout would
           # therefore make an otherwise clean Spectr source tree unverifiable.
+          validated=$(python3 "$GITHUB_WORKSPACE/tools/ci/validate_release_sdk.py" \
+            --pin tools/ci/pulp-sdk-release.json --pin-only)
+          PULP_ROOT_REF=$(jq -er .release_tag <<< "$validated")
+          PULP_ROOT_SHA=$(jq -er .source_git_sha <<< "$validated")
           pulp_root="$RUNNER_TEMP/pulp-$GITHUB_RUN_ID"
-          git clone --filter=blob:none --branch "$PULP_ROOT_REF" \
+          git clone --filter=blob:none --no-checkout --branch "$PULP_ROOT_REF" \
             https://github.com/Generous-Corp/pulp "$pulp_root"
-          test -x "$pulp_root/tools/scripts/build_combined_installer.sh"
+          git -C "$pulp_root" checkout --detach "$PULP_ROOT_SHA"
+          python3 "$GITHUB_WORKSPACE/tools/ci/verify_pulp_recipe.py" \
+            --root "$pulp_root" --ref "$PULP_ROOT_REF" --sha "$PULP_ROOT_SHA"
+          {
+            echo "PULP_ROOT_REF=$PULP_ROOT_REF"
+            echo "PULP_ROOT_SHA=$PULP_ROOT_SHA"
+          } >> "$GITHUB_ENV"
 
       - name: Select the exact tagged product source
         id: source
@@ -140,8 +177,19 @@ jobs:
           mkdir -p "$release_tools/ship" "$release_tools/ci"
           cp tools/ship/*.py "$release_tools/ship/"
           cp tools/ci/validate_release_sdk.py "$release_tools/ci/"
-          test -f "$RELEASE_NOTES_FILE"
-          cp "$RELEASE_NOTES_FILE" "$RUNNER_TEMP/spectr-release-notes-$GITHUB_RUN_ID.md"
+          # Publish notes from the reviewed commit, using only a regular Markdown blob.
+          [[ "$RELEASE_NOTES_FILE" == *.md && "$RELEASE_NOTES_FILE" != /* &&
+             "/$RELEASE_NOTES_FILE/" != */../* && "/$RELEASE_NOTES_FILE/" != */./* &&
+             "/$RELEASE_NOTES_FILE/" != *//* && "$RELEASE_NOTES_FILE" != *[[:cntrl:]]* ]] || {
+            echo "release notes must name a repository-relative Markdown file" >&2
+            exit 1
+          }
+          notes_mode=$(git --literal-pathspecs ls-tree --format='%(objectmode)' "$workflow_head" -- "$RELEASE_NOTES_FILE")
+          [[ "$notes_mode" == 100644 || "$notes_mode" == 100755 ]] || {
+            echo "release notes must be a tracked regular file" >&2
+            exit 1
+          }
+          git cat-file blob "$workflow_head:$RELEASE_NOTES_FILE" > "$RUNNER_TEMP/spectr-release-notes-$GITHUB_RUN_ID.md"
           echo "RELEASE_TOOLS=$release_tools" >> "$GITHUB_ENV"
           echo "RELEASE_NOTES_FILE=$RUNNER_TEMP/spectr-release-notes-$GITHUB_RUN_ID.md" >> "$GITHUB_ENV"
           # The commits endpoint peels an annotated tag to its commit, so
@@ -149,9 +197,30 @@ jobs:
           tag_sha=$(gh api "repos/danielraffel/spectr/commits/refs/tags/v$version" --jq '.sha')
           [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "tag target is not an exact commit" >&2; exit 1; }
           git fetch --no-tags origin "refs/tags/v$version:refs/tags/v$version"
+          fetched_tag=$(git show-ref --hash --verify "refs/tags/v$version")
+          fetched_sha=$(git rev-parse --verify "$fetched_tag^{commit}")
+          [[ "$fetched_sha" == "$tag_sha" ]] || {
+            echo "fetched product tag differs from its API commit" >&2
+            exit 1
+          }
           git checkout --detach "$tag_sha"
           head_sha=$(git rev-parse HEAD)
           [[ "$head_sha" == "$tag_sha" ]] || { echo "checked-out HEAD differs from the tag commit" >&2; exit 1; }
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          pin = json.loads(Path('tools/ci/pulp-sdk-release.json').read_text())
+          for key, env, pattern in (
+              ('release_tag', 'PULP_ROOT_REF', r'v[0-9]+(?:\.[0-9]+)+'),
+              ('source_git_sha', 'PULP_ROOT_SHA', r'[0-9a-f]{40}'),
+          ):
+              value = pin.get(key)
+              if not isinstance(value, str) or not re.fullmatch(pattern, value) or value != os.environ[env]:
+                  raise SystemExit(f'product tag SDK {key} differs from the verified recipe pin')
+          PY
           # The Pulp checkout is outside this worktree, so it cannot dirty provenance.
           dirty=$(git status --porcelain --untracked-files=normal)
           [[ -z "$dirty" ]] || { echo "source tree is dirty:" >&2; echo "$dirty" >&2; exit 1; }
@@ -174,8 +243,8 @@ jobs:
           print(match.group(1))
           PY
           )
-          [[ "$GITHUB_REF_NAME" == "release/v$version" ]] || {
-            echo "release dispatch must target release/v$version (got $GITHUB_REF_NAME)" >&2
+          [[ "$GITHUB_REF" == "refs/heads/release/v$version" ]] || {
+            echo "release dispatch must target release/v$version (got $GITHUB_REF)" >&2
             exit 1
           }
           [[ -s "$RELEASE_NOTES_FILE" ]]
@@ -302,18 +371,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pin=tools/ci/pulp-sdk-release.json
-          asset=$(python3 -c 'import json; print(json.load(open("'$pin'"))["asset"])')
-          digest=$(python3 -c 'import json; print(json.load(open("'$pin'"))["asset_sha256"])')
-          sdk_sha=$(python3 -c 'import json; print(json.load(open("'$pin'"))["source_git_sha"])')
-          sdk_tag=$(python3 -c 'import json; print(json.load(open("'$pin'"))["release_tag"])')
-          sdk_root="$RUNNER_TEMP/spectr-sdk-$sdk_sha"
-          archive="$RUNNER_TEMP/$asset"
+          validated=$(python3 "$RELEASE_TOOLS/ci/validate_release_sdk.py" \
+            --pin tools/ci/pulp-sdk-release.json --pin-only)
+          asset=$(jq -er .asset <<< "$validated")
+          digest=$(jq -er .asset_sha256 <<< "$validated")
+          sdk_sha=$(jq -er .source_git_sha <<< "$validated")
+          sdk_tag=$(jq -er .release_tag <<< "$validated")
+          sdk_root=$(mktemp -d "$RUNNER_TEMP/spectr-sdk.XXXXXX")
+          archive="$sdk_root/pulp-sdk.tar.gz"
           curl --fail --location --retry 3 --output "$archive" \
             "https://github.com/Generous-Corp/pulp/releases/download/$sdk_tag/$asset"
           printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
-          mkdir -p "$sdk_root"
-          tar -xzf "$archive" -C "$sdk_root" --strip-components=1
+          mkdir "$sdk_root/unpack"
+          tar -xzf "$archive" -C "$sdk_root/unpack" --strip-components=1
           marker=$(find "$sdk_root" -name sdk-provenance.json -type f -print -quit)
           [[ -n "$marker" ]]
           sdk_root=$(dirname "$marker")
@@ -334,7 +404,8 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
             -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
             -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
-            -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$SPECTR_RELEASE_SOURCE_SHA"
+            -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$SPECTR_RELEASE_SOURCE_SHA" \
+            -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
           python3 "$RELEASE_TOOLS/ci/validate_release_sdk.py" \
             --sdk-root "$PULP_SDK_ROOT" --build-dir build \
             --pin tools/ci/pulp-sdk-release.json --product-sha "$SPECTR_RELEASE_SOURCE_SHA" \
