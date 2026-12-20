@@ -231,7 +231,6 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
             -DSPECTR_ENABLE_TEST_SEAMS=ON \
-            -DSPECTR_VELLUM_EDITOR_PACKAGE=OFF \
             -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
             -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA" \
             -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
