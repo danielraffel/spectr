@@ -471,7 +471,7 @@
           if (!result.ok) throw new Error(result.payload?.error || 'resolution unavailable');
           // Pending: the processor is not prepared yet; the native tick
           // publishes the resolution once it is.
-          if (!result.payload?.pending)
+          if (!result.payload?.pending && !result.payload?.published_by_native_tick)
             requestAnimationFrame(() => emit(
               'spectral_resolution', result.payload, 'spectr-spectral-resolution'));
           return { ok: true, payload: { ok: true } };
@@ -487,7 +487,7 @@
         }),
         dispatch('spectral_resolution_request', {}, 'spectr-native-resolution').then(result => {
           if (!result.ok) throw new Error(result.payload?.error || 'resolution unavailable');
-          if (!result.payload?.pending)
+          if (!result.payload?.pending && !result.payload?.published_by_native_tick)
             requestAnimationFrame(() => emit(
               'spectral_resolution', result.payload,
               'spectr-spectral-resolution'));
@@ -497,7 +497,7 @@
     }
     if (type === 'spectral_resolution_request') {
       return dispatch(type, payload, id).then(result => {
-        if (result.ok && !result.payload?.pending)
+        if (result.ok && !result.payload?.pending && !result.payload?.published_by_native_tick)
           emit('spectral_resolution', result.payload, 'spectr-spectral-resolution');
         return result;
       });

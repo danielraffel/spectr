@@ -313,6 +313,19 @@ TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once
     settle(30);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "1");
 
+    // Once prepared, startup and explicit reads must not emit a second
+    // report or replay the old sample rate after the next native tick.
+    bridge.load_script(R"js((() => {
+      globalThis.__spectrPreparedRead = null;
+      window.pulp.postMessage('editor_ready');
+      window.pulp.postMessage('spectral_resolution_request').then(result => {
+        globalThis.__spectrPreparedRead = result.payload.sample_rate;
+      });
+    })();)js", "spectr-resolution-prepared-reads");
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrPreparedRead") == "48000");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "1");
+
     prepare(96000.0);
     settle(20);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "2");
