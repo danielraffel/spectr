@@ -351,5 +351,9 @@ TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once
     settle(20);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "3");
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "88200");
+
+    processor.release();
+    pulp::signal::SpectralBandResolution resolution;
+    CHECK_FALSE(processor.spectral_resolution(resolution));
 #endif
 }

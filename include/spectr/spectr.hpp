@@ -1429,6 +1429,8 @@ private:
     // reads this rather than dereferencing renderer_, which a mode switch can
     // replace from a different control thread than the editor reads on.
     int                                    active_design_grid_ = kSpectralFftSize;
+    // Published under the same lock. Zero while unprepared or reconfiguring.
+    float                                  resolution_sample_rate_ = 0.0f;
 
     /// Build and fully prepare a renderer for `mode` against the current
     /// geometry, including its initial layout and mix. Returns null when the
