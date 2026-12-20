@@ -162,10 +162,14 @@ void check_header(HeaderEditor& h, const char* label) {
     constexpr int kLongestZoomGlyphs = 12;  // "100.00\xC3\x97 ZOOM"
     CHECK(zoom->w >= kLongestZoomGlyphs * dot->w - 0.01);
     CHECK(header.chip.x >= zoom->right() + kChipMargin);
-    // The captured placeholders are invisible; they must not reserve room.
+    // Invisible placeholders retain nondegenerate boxes for host acceptance.
+    // They can share the zoom box because they do not paint.
+    REQUIRE(header.placeholders.size() == 2);
     for (const auto& b : header.placeholders) {
-        INFO("placeholder " << b.what << " w=" << b.w);
-        CHECK(b.w <= 0.5);
+        INFO("placeholder " << b.what << " x=" << b.x << " w=" << b.w);
+        CHECK(has_area(b));
+        CHECK(b.x >= zoom->x - 0.5);
+        CHECK(b.right() <= zoom->right() + 0.5);
     }
 }
 
