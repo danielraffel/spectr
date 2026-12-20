@@ -78,8 +78,6 @@ jobs:
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PULP_ROOT_REF: v1.301.0
-      PULP_ROOT_SHA: 3d2ff2dfc26b357310055b5995026532fd79252e
       RELEASE_NOTES_FILE: ${{ inputs.release_notes_file || 'release-notes.md' }}
       WINDOWS_ARM64EC_URL: ${{ inputs.windows_arm64ec_url }}
       WINDOWS_ARM64EC_SHA256: ${{ inputs.windows_arm64ec_sha256 }}
@@ -140,12 +138,20 @@ jobs:
           # release provenance check intentionally treats every untracked
           # entry below the product root as dirty; an in-tree checkout would
           # therefore make an otherwise clean Spectr source tree unverifiable.
+          validated=$(python3 "$GITHUB_WORKSPACE/tools/ci/validate_release_sdk.py" \
+            --pin tools/ci/pulp-sdk-release.json --pin-only)
+          PULP_ROOT_REF=$(jq -er .release_tag <<< "$validated")
+          PULP_ROOT_SHA=$(jq -er .source_git_sha <<< "$validated")
           pulp_root="$RUNNER_TEMP/pulp-$GITHUB_RUN_ID"
           git clone --filter=blob:none --no-checkout --branch "$PULP_ROOT_REF" \
             https://github.com/Generous-Corp/pulp "$pulp_root"
           git -C "$pulp_root" checkout --detach "$PULP_ROOT_SHA"
           python3 "$GITHUB_WORKSPACE/tools/ci/verify_pulp_recipe.py" \
             --root "$pulp_root" --ref "$PULP_ROOT_REF" --sha "$PULP_ROOT_SHA"
+          {
+            echo "PULP_ROOT_REF=$PULP_ROOT_REF"
+            echo "PULP_ROOT_SHA=$PULP_ROOT_SHA"
+          } >> "$GITHUB_ENV"
 
       - name: Select the exact tagged product source
         id: source

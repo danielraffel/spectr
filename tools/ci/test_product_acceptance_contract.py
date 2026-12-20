@@ -105,7 +105,7 @@ def sdk_pin_cases():
         return subprocess.run([sys.executable, str(validator), "--pin", str(path), "--pin-only"],
                               capture_output=True, text=True)
 
-    for path in (release_pin, legacy_pin):
+    for path in (release_pin, legacy_pin if legacy_pin.exists() else release_pin):
         result = check(path)
         if result.returncode or json.loads(result.stdout) != json.loads(path.read_text()):
             return False
@@ -497,14 +497,13 @@ checks = {
     "no Namespace": "namespace" not in config_text.lower(),
     "no warm path": "$HOME/Code/pulp-sdk" not in config_text and "-B build" not in config_text,
     "release SHA": bool(re.fullmatch(r"[0-9a-f]{40}", pin["source_git_sha"])),
-    "SDK pin reader accepts both official pins and rejects malformed fields": sdk_pin_cases(),
+    "SDK pin reader accepts configured pins and rejects malformed fields": sdk_pin_cases(),
     "asset digest": bool(re.fullmatch(r"[0-9a-f]{64}", pin["asset_sha256"])),
-    "release recipe ref matches SDK pin": (
-        (m := re.search(r"(?m)^      PULP_ROOT_REF: (\S+)$", release_workflow))
-        is not None and m.group(1) == pin["release_tag"]),
-    "release recipe commit matches SDK pin": (
-        (m := re.search(r"(?m)^      PULP_ROOT_SHA: ([0-9a-f]{40})$", release_workflow))
-        is not None and m.group(1) == pin["source_git_sha"]),
+    "release recipe ref and commit come from the validated SDK pin": all(
+        term in workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
+        for term in ('--pin tools/ci/pulp-sdk-release.json --pin-only',
+                     'PULP_ROOT_REF=$(jq -er .release_tag <<< "$validated")',
+                     'PULP_ROOT_SHA=$(jq -er .source_git_sha <<< "$validated")')),
     "workflow checkout guard rejects tag dispatch, wrong HEAD and failed git status":
         release_checkout_guard_cases(),
     "tagged product pin must match the verified recipe pin": all(

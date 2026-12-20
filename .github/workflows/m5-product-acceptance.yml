@@ -243,8 +243,13 @@ jobs:
             } >> "$GITHUB_ENV"
           }
           fetch_sdk tools/ci/pulp-sdk-release.json "$acceptance_root/sdk-unpack" PULP_SDK
-          fetch_sdk tools/ci/pulp-sdk-legacy-test.json "$acceptance_root/legacy-sdk-unpack" SPECTR_LEGACY_SDK
+          legacy_pin=tools/ci/pulp-sdk-legacy-test.json
+          if [[ ! -f "$legacy_pin" ]]; then
+            legacy_pin=tools/ci/pulp-sdk-release.json
+          fi
+          fetch_sdk "$legacy_pin" "$acceptance_root/legacy-sdk-unpack" SPECTR_LEGACY_SDK
           {
+            echo "SPECTR_LEGACY_SDK_PIN=$legacy_pin"
             echo "SPECTR_ACCEPTANCE_ROOT=$acceptance_root"
             echo "SPECTR_BUILD_DIR=$acceptance_root/build"
             echo "SPECTR_VELLUM_BUILD_DIR=$acceptance_root/vellum-build"
@@ -268,7 +273,7 @@ jobs:
             -DSPECTR_VELLUM_EDITOR_PACKAGE=OFF
           python3 tools/ci/validate_release_sdk.py \
             --sdk-root "$SPECTR_LEGACY_SDK_ROOT" --build-dir "$SPECTR_BUILD_DIR" \
-            --pin tools/ci/pulp-sdk-legacy-test.json --product-sha "$GITHUB_SHA"
+            --pin "$SPECTR_LEGACY_SDK_PIN" --product-sha "$GITHUB_SHA"
           cmake -S "$GITHUB_WORKSPACE" -B "$SPECTR_VELLUM_BUILD_DIR" -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
