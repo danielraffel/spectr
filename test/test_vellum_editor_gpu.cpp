@@ -330,5 +330,26 @@ TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once
     settle(20);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "2");
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "96000");
+
+    bridge.load_script(R"js((() => {
+      globalThis.__spectrLateResolutionRate = 0;
+      window.pulp.on('spectral_resolution', message => {
+        globalThis.__spectrLateResolutionRate = message.payload.sample_rate;
+      });
+    })();)js", "spectr-resolution-late-subscriber");
+    settle(3);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrLateResolutionRate") == "96000");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "2");
+
+    bridge.load_script(R"js((() => {
+      window.pulp.postMessage('editor_ready');
+      globalThis.__spectrPublishNativeMessage('spectral_resolution', {
+        sample_rate: 88200, fft_size: 8192, represented_bands: 32,
+        active_bands: 32, fully_represented: true, min_hz: 20, max_hz: 20000
+      });
+    })();)js", "spectr-resolution-stale-read");
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "3");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "88200");
 #endif
 }

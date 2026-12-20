@@ -1008,12 +1008,10 @@ std::unique_ptr<editor_view::View> Spectr::create_native_editor_() {
                     pending.addMember("pending", true);
                     return pulp::view::EditorBridge::ok_response(pending);
                 }
-                // Keep the snapshot available to callers. Only the tick
-                // publishes it to subscribers, so a queued reply cannot
-                // overwrite a newer native publication.
-                auto payload = make_spectral_resolution_payload_(snapshot);
-                payload->addMember("published_by_native_tick", true);
-                return pulp::view::EditorBridge::ok_response(*payload);
+                // The key is deliberately not recorded here: only the tick's
+                // dispatch advances it, so a response the UI rejects is retried.
+                return pulp::view::EditorBridge::ok_response(
+                    *make_spectral_resolution_payload_(snapshot));
             });
         // A read for the editor's first render: the header's level knobs
         // (Intensity, Mix, Auto Gain, Trim) start at the processor's values
