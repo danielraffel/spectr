@@ -5,8 +5,8 @@
   "sources": {
     "services": {
       "path": "native-ui/materialized/spectr-native-services.js",
-      "sha256": "29bd12bf278805f2398304fe4948d371000c9edc8788f0449b82e94de3beaccc",
-      "bytes": 23530
+      "sha256": "c801accdfa1acb4d71a85192af16185f3553b89e799a6a0c00f42ac6c99de670",
+      "bytes": 23665
     },
     "bridges": [
       {
@@ -16,8 +16,8 @@
       },
       {
         "path": "src/ui/native_editor.cpp",
-        "sha256": "d72a4cd139333b0408e34ad6764aecd0cbedadbbb59041f08648d4f67a1f2506",
-        "bytes": 232892
+        "sha256": "439cea505fa3da95758f7539b64c0a81a536a1fdc0be1077fb25d331f912ae1a",
+        "bytes": 233024
       }
     ]
   },
