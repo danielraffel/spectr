@@ -171,8 +171,19 @@ jobs:
           mkdir -p "$release_tools/ship" "$release_tools/ci"
           cp tools/ship/*.py "$release_tools/ship/"
           cp tools/ci/validate_release_sdk.py "$release_tools/ci/"
-          test -f "$RELEASE_NOTES_FILE"
-          cp "$RELEASE_NOTES_FILE" "$RUNNER_TEMP/spectr-release-notes-$GITHUB_RUN_ID.md"
+          # Publish notes from the reviewed commit, using only a regular Markdown blob.
+          [[ "$RELEASE_NOTES_FILE" == *.md && "$RELEASE_NOTES_FILE" != /* &&
+             "/$RELEASE_NOTES_FILE/" != */../* && "/$RELEASE_NOTES_FILE/" != */./* &&
+             "/$RELEASE_NOTES_FILE/" != *//* && "$RELEASE_NOTES_FILE" != *[[:cntrl:]]* ]] || {
+            echo "release notes must name a repository-relative Markdown file" >&2
+            exit 1
+          }
+          notes_mode=$(git --literal-pathspecs ls-tree --format='%(objectmode)' "$workflow_head" -- "$RELEASE_NOTES_FILE")
+          [[ "$notes_mode" == 100644 || "$notes_mode" == 100755 ]] || {
+            echo "release notes must be a tracked regular file" >&2
+            exit 1
+          }
+          git cat-file blob "$workflow_head:$RELEASE_NOTES_FILE" > "$RUNNER_TEMP/spectr-release-notes-$GITHUB_RUN_ID.md"
           echo "RELEASE_TOOLS=$release_tools" >> "$GITHUB_ENV"
           echo "RELEASE_NOTES_FILE=$RUNNER_TEMP/spectr-release-notes-$GITHUB_RUN_ID.md" >> "$GITHUB_ENV"
           # The commits endpoint peels an annotated tag to its commit, so
@@ -180,6 +191,12 @@ jobs:
           tag_sha=$(gh api "repos/danielraffel/spectr/commits/refs/tags/v$version" --jq '.sha')
           [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "tag target is not an exact commit" >&2; exit 1; }
           git fetch --no-tags origin "refs/tags/v$version:refs/tags/v$version"
+          fetched_tag=$(git show-ref --hash --verify "refs/tags/v$version")
+          fetched_sha=$(git rev-parse --verify "$fetched_tag^{commit}")
+          [[ "$fetched_sha" == "$tag_sha" ]] || {
+            echo "fetched product tag differs from its API commit" >&2
+            exit 1
+          }
           git checkout --detach "$tag_sha"
           head_sha=$(git rev-parse HEAD)
           [[ "$head_sha" == "$tag_sha" ]] || { echo "checked-out HEAD differs from the tag commit" >&2; exit 1; }

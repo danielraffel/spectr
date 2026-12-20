@@ -2,7 +2,7 @@
 """Static, non-dispatching checks for Spectr's local-first acceptance lane."""
 from functools import lru_cache
 from pathlib import Path
-import json, os, re, subprocess, sys, tempfile, tomllib
+import json, os, re, shlex, subprocess, sys, tempfile, tomllib
 from validate_release_sdk import (cmake_bool, feature_mismatches, missing_targets,
                                   ui_mode_problems, vellum_editor_problems)
 from cmake_parse_check import scan as cmake_scan, PLANTS as CMAKE_PLANTS
@@ -96,6 +96,63 @@ def has_recipe_verifier(text):
     ))
 
 
+def release_source_selection_cases():
+    script = workflow_step(release_workflow, "Select the exact tagged product source")
+    with tempfile.TemporaryDirectory() as directory:
+        scratch = Path(directory)
+        root = scratch / "release checkout"
+        root.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+
+        git("init", "-q")
+        git("config", "user.name", "Spectr fixture")
+        git("config", "user.email", "test@example.com")
+        git("remote", "add", "origin", str(root))
+        (root / "tools/ci").mkdir(parents=True)
+        (root / "tools/ship").mkdir()
+        (root / "tools/ci/validate_release_sdk.py").touch()
+        (root / "tools/ship/publish.py").touch()
+        (root / "CMakeLists.txt").write_text("project(Spectr VERSION 1.2.3)\n")
+        pin = {"release_tag": "v1.2.3", "source_git_sha": "a" * 40}
+        (root / "tools/ci/pulp-sdk-release.json").write_text(json.dumps(pin))
+        (root / "notes.md").write_text("Reviewed notes\n")
+        outside = scratch / "outside.md"
+        outside.write_text("Outside the release checkout\n")
+        (root / "linked.md").symlink_to(outside)
+        git("add", ".")
+        git("commit", "-qm", "product")
+        product = git("rev-parse", "HEAD")
+        git("tag", "-a", "v1.2.3", "-m", "fixture release")
+        git("commit", "--allow-empty", "-qm", "release workflow")
+        workflow_head = git("rev-parse", "HEAD")
+        fake_gh = scratch / "gh"
+        fake_gh.write_text('#!/bin/bash\nprintf "%s\\n" "$FIXTURE_API_SHA"\n')
+        fake_gh.chmod(0o755)
+
+        def run(notes, api_sha):
+            git("checkout", "-q", "--detach", workflow_head)
+            env = dict(os.environ, PATH=f"{scratch}:{os.environ['PATH']}",
+                       GITHUB_SHA=workflow_head, RELEASE_NOTES_FILE=notes,
+                       FIXTURE_API_SHA=api_sha, RUNNER_TEMP=str(scratch),
+                       GITHUB_RUN_ID="fixture", GITHUB_ENV=str(scratch / "env"),
+                       GITHUB_OUTPUT=str(scratch / "output"),
+                       PULP_ROOT_REF=pin["release_tag"], PULP_ROOT_SHA=pin["source_git_sha"])
+            return subprocess.run(["bash", "-c", script], cwd=root, env=env,
+                                  capture_output=True, text=True)
+
+        accepted = run("notes.md", product)
+        staged = scratch / "spectr-release-notes-fixture.md"
+        escaped = run(str(outside), product)
+        linked = run("linked.md", product)
+        mismatch = run("notes.md", workflow_head)
+        return (accepted.returncode == 0 and staged.read_text() == "Reviewed notes\n"
+                and escaped.returncode != 0 and "repository-relative" in escaped.stderr
+                and linked.returncode != 0 and "tracked regular file" in linked.stderr
+                and mismatch.returncode != 0 and "differs from its API commit" in mismatch.stderr)
+
+
 def recipe_verifier_rejects_mismatch():
     """HEAD and tag mismatches fail independently before recipe execution."""
     with tempfile.TemporaryDirectory() as directory:
@@ -103,7 +160,7 @@ def recipe_verifier_rejects_mismatch():
         recipe = root / "tools/scripts/build_combined_installer.sh"
         recipe.parent.mkdir(parents=True)
         marker = root / "recipe-ran"
-        recipe.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        recipe.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
         recipe.chmod(0o755)
         subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(root), "config", "user.email", "test@example.com"], check=True)
@@ -119,9 +176,9 @@ def recipe_verifier_rejects_mismatch():
             marker.unlink(missing_ok=True)
             runner = root / "run-recipe.sh"
             runner.write_text(
-                f"#!/bin/sh\npython3 {ROOT / 'tools/ci/verify_pulp_recipe.py'} "
-                f"--root {root} --ref v-fixture --sha {expected_sha} || exit $?\n"
-                f"{recipe}\n"
+                f"#!/bin/sh\npython3 {shlex.quote(str(ROOT / 'tools/ci/verify_pulp_recipe.py'))} "
+                f"--root {shlex.quote(str(root))} --ref v-fixture --sha {expected_sha} || exit $?\n"
+                f"{shlex.quote(str(recipe))}\n"
             )
             runner.chmod(0o755)
             result = subprocess.run([str(runner)], capture_output=True, text=True)
@@ -197,6 +254,7 @@ def enables_aax(text):
                           commands, re.IGNORECASE))
 
 EXEMPT_FROM_SCOPE_GATE = (
+    "Gate - shared runner caches deny writes",
     "Check out exact admitted Spectr head",
     "Scope - classify the change",
 )
@@ -263,8 +321,7 @@ checks = {
     "every product step is scope-gated": not scope_gate_violations(workflow),
     "PR pushes collapse to one run": (
         "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in workflow),
-    # Fork PRs never reach the self-hosted lane: its VM mounts the host's
-    # shared ccache and configure-check cache writable. The skipped job is
+    # Fork PRs never reach the self-hosted lane. The skipped job is
     # renamed so the required check stays unreported (a skipped job would read
     # as passing); a same-repo PR or dispatch keeps the exact required name.
     "fork PRs are skipped": (
@@ -428,6 +485,7 @@ checks = {
         .index('git -C "$pulp_root" checkout --detach "$PULP_ROOT_SHA"')
         < workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
         .index('verify_pulp_recipe.py'),
+    "release source rejects external notes and a mismatched fetched tag": release_source_selection_cases(),
     "recipe verifier rejects a mismatched checkout before use": recipe_verifier_rejects_mismatch(),
     "recipe verifier accepts real lightweight and annotated tags and rejects a same-named branch":
         recipe_verifier_tag_cases(),
