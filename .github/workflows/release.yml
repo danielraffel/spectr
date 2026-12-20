@@ -365,18 +365,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pin=tools/ci/pulp-sdk-release.json
-          asset=$(python3 -c 'import json; print(json.load(open("'$pin'"))["asset"])')
-          digest=$(python3 -c 'import json; print(json.load(open("'$pin'"))["asset_sha256"])')
-          sdk_sha=$(python3 -c 'import json; print(json.load(open("'$pin'"))["source_git_sha"])')
-          sdk_tag=$(python3 -c 'import json; print(json.load(open("'$pin'"))["release_tag"])')
-          sdk_root="$RUNNER_TEMP/spectr-sdk-$sdk_sha"
-          archive="$RUNNER_TEMP/$asset"
+          validated=$(python3 "$RELEASE_TOOLS/ci/validate_release_sdk.py" \
+            --pin tools/ci/pulp-sdk-release.json --pin-only)
+          asset=$(jq -er .asset <<< "$validated")
+          digest=$(jq -er .asset_sha256 <<< "$validated")
+          sdk_sha=$(jq -er .source_git_sha <<< "$validated")
+          sdk_tag=$(jq -er .release_tag <<< "$validated")
+          sdk_root=$(mktemp -d "$RUNNER_TEMP/spectr-sdk.XXXXXX")
+          archive="$sdk_root/pulp-sdk.tar.gz"
           curl --fail --location --retry 3 --output "$archive" \
             "https://github.com/Generous-Corp/pulp/releases/download/$sdk_tag/$asset"
           printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 --check
-          mkdir -p "$sdk_root"
-          tar -xzf "$archive" -C "$sdk_root" --strip-components=1
+          mkdir "$sdk_root/unpack"
+          tar -xzf "$archive" -C "$sdk_root/unpack" --strip-components=1
           marker=$(find "$sdk_root" -name sdk-provenance.json -type f -print -quit)
           [[ -n "$marker" ]]
           sdk_root=$(dirname "$marker")

@@ -96,6 +96,37 @@ def has_recipe_verifier(text):
     ))
 
 
+def sdk_pin_cases():
+    validator = ROOT / "tools/ci/validate_release_sdk.py"
+    release_pin = ROOT / "tools/ci/pulp-sdk-release.json"
+    legacy_pin = ROOT / "tools/ci/pulp-sdk-legacy-test.json"
+
+    def check(path):
+        return subprocess.run([sys.executable, str(validator), "--pin", str(path), "--pin-only"],
+                              capture_output=True, text=True)
+
+    for path in (release_pin, legacy_pin):
+        result = check(path)
+        if result.returncode or json.loads(result.stdout) != json.loads(path.read_text()):
+            return False
+
+    pin = json.loads(release_pin.read_text())
+    with tempfile.TemporaryDirectory() as directory:
+        fixture = Path(directory) / "pin.json"
+        for field, value in (
+            ("asset", "../pulp-sdk-darwin-arm64.tar.gz"),
+            ("asset_sha256", "bad digest"),
+            ("platform", "linux-arm64"),
+            ("release_tag", "v1.2.3/extra"),
+            ("source_git_sha", pin["source_git_sha"] + "\nPULP_SDK_SHA=other"),
+        ):
+            fixture.write_text(json.dumps({**pin, field: value}))
+            result = check(fixture)
+            if result.returncode == 0 or result.stdout or f"invalid SDK pin field: {field}" not in result.stderr:
+                return False
+    return True
+
+
 def release_source_selection_cases():
     script = workflow_step(release_workflow, "Select the exact tagged product source")
     with tempfile.TemporaryDirectory() as directory:
@@ -143,11 +174,11 @@ def release_source_selection_cases():
                                   capture_output=True, text=True)
 
         accepted = run("notes.md", product)
-        staged = scratch / "spectr-release-notes-fixture.md"
+        staged = (scratch / "spectr-release-notes-fixture.md").read_text()
         escaped = run(str(outside), product)
         linked = run("linked.md", product)
         mismatch = run("notes.md", workflow_head)
-        return (accepted.returncode == 0 and staged.read_text() == "Reviewed notes\n"
+        return (accepted.returncode == 0 and staged == "Reviewed notes\n"
                 and escaped.returncode != 0 and "repository-relative" in escaped.stderr
                 and linked.returncode != 0 and "tracked regular file" in linked.stderr
                 and mismatch.returncode != 0 and "differs from its API commit" in mismatch.stderr)
@@ -466,6 +497,7 @@ checks = {
     "no Namespace": "namespace" not in config_text.lower(),
     "no warm path": "$HOME/Code/pulp-sdk" not in config_text and "-B build" not in config_text,
     "release SHA": bool(re.fullmatch(r"[0-9a-f]{40}", pin["source_git_sha"])),
+    "SDK pin reader accepts both official pins and rejects malformed fields": sdk_pin_cases(),
     "asset digest": bool(re.fullmatch(r"[0-9a-f]{64}", pin["asset_sha256"])),
     "release recipe ref matches SDK pin": (
         (m := re.search(r"(?m)^      PULP_ROOT_REF: (\S+)$", release_workflow))
