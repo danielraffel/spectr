@@ -243,6 +243,7 @@ jobs:
             -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
             -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
             -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$GITHUB_SHA" \
+            -DSPECTR_ENABLE_TEST_SEAMS=ON \
             -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
           python3 tools/ci/validate_release_sdk.py \
             --sdk-root "$PULP_SDK_ROOT" --build-dir "$SPECTR_VELLUM_BUILD_DIR" \
@@ -294,9 +295,9 @@ jobs:
         run: |
           set -euo pipefail
           cmake --build "$SPECTR_VELLUM_BUILD_DIR" --parallel 4 --target \
-            SpectrVellumEditor Spectr-vellum-editor-test
+            Spectr-vellum-editor-test
           ctest --test-dir "$SPECTR_VELLUM_BUILD_DIR" --output-on-failure \
-            --no-tests=error -R '^Vellum: '
+            --no-tests=error -R '^Vellum:'
 
       # MUST run after the build: catch_discover_tests registers Catch2 cases
       # in a POST_BUILD step, so before the build the ctest list holds only the

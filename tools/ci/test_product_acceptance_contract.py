@@ -468,11 +468,16 @@ checks = {
         "-DSPECTR_VELLUM_EDITOR_PACKAGE=OFF" in workflow
         and "-B \"$SPECTR_BUILD_DIR\"" in workflow),
     "Vellum package is qualified in a separate build": (
-        "-B \"$SPECTR_VELLUM_BUILD_DIR\"" in workflow
-        and "-DSPECTR_VELLUM_EDITOR_PACKAGE=ON" in workflow
+        any(all(arg in command for arg in (
+                '-B "$SPECTR_VELLUM_BUILD_DIR"',
+                '-DSPECTR_ENABLE_TEST_SEAMS=ON',
+                '-DSPECTR_VELLUM_EDITOR_PACKAGE=ON'))
+            for command in workflow_commands.replace('\\\n', " ").splitlines())
         and "--require-vellum-editor" in workflow
         and "cmake --build \"$SPECTR_VELLUM_BUILD_DIR\"" in workflow
-        and "-R '^Vellum: '" in workflow),
+        and "Spectr-vellum-editor-test" in workflow_commands
+        and "SpectrVellumEditor Spectr-vellum-editor-test" not in workflow_commands
+        and "-R '^Vellum:'" in workflow),
     "vellum: the staged Vellum with the editor on is accepted": not vellum_editor_problems(
         {"SPECTR_VELLUM_EDITOR_PACKAGE": "ON",
          "Vellum_DIR": "/sdk/share/pulp/vellum-sdk/0.2.3/sdk/lib/cmake/Vellum"},
