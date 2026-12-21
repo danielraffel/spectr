@@ -420,7 +420,7 @@ The lane needs neither ARM64EC nor new Linux/Windows/ARM macOS inputs.
 `publish_release.py --backfill-intel-pkg PKG --version VERSION --target SHA
 --sdk-source-sha SDK_SHA --intel-sha256 SHA256 --previous-intel-sha256 OLD_SHA256
 --dry-run` performs the same read-only preflight locally. Actual replacement is
-restricted to the named main Actions workflow; local `ghapp` deliberately does
+restricted to the named protected release Actions workflow; local `ghapp` deliberately does
 not support `release upload --clobber`. Both release workflows share one
 concurrency group. GitHub offers no atomic compare-and-swap for assets:
 replacement can briefly make the Intel asset unavailable. Never retry a

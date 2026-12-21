@@ -671,10 +671,11 @@ class IntelBackfill(unittest.TestCase):
         with mock.patch.object(sys, "argv", base[:5]), self.assertRaises(SystemExit):
             publish_release.main()
 
-    def test_actual_publication_requires_the_named_main_actions_workflow(self):
+    def test_actual_publication_requires_the_named_protected_release_actions_workflow(self):
         context = {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "danielraffel/spectr",
-                   "GITHUB_REF": "refs/heads/main", "GH_TOKEN": "fixture-not-a-token",
-                   "GITHUB_WORKFLOW_REF": "danielraffel/spectr/.github/workflows/release-intel-backfill.yml@refs/heads/main"}
+                   "GITHUB_REF": "refs/heads/release/v1.0.11", "GITHUB_REF_PROTECTED": "true",
+                   "GH_TOKEN": "fixture-not-a-token",
+                   "GITHUB_WORKFLOW_REF": "danielraffel/spectr/.github/workflows/release-intel-backfill.yml@refs/heads/release/v1.0.11"}
         with mock.patch.dict(release_github_cli.os.environ, context, clear=True):
             self.assertTrue(publish_release._backfill_actions_context())
         for key in context:
@@ -682,7 +683,7 @@ class IntelBackfill(unittest.TestCase):
             invalid.pop(key)
             with self.subTest(key=key), mock.patch.dict(release_github_cli.os.environ, invalid, clear=True), \
                     mock.patch.object(publish_release.subprocess, "run") as run:
-                with self.assertRaisesRegex(ValueError, "main-only"):
+                with self.assertRaisesRegex(ValueError, "protected release"):
                     publish_release.backfill_intel("1.0.11", Path("unread.pkg"), "a" * 40,
                                                    "b" * 40, "1" * 64, "2" * 64)
                 run.assert_not_called()
@@ -722,7 +723,8 @@ class IntelBackfill(unittest.TestCase):
         import textwrap
         workflow = (HERE.parents[1] / ".github/workflows/release-intel-backfill.yml").read_text()
         existing = (HERE.parents[1] / ".github/workflows/release.yml").read_text()
-        self.assertIn("github.ref == 'refs/heads/main'", workflow)
+        self.assertIn("github.ref_protected", workflow)
+        self.assertIn("startsWith(github.ref, 'refs/heads/release/v')", workflow)
         self.assertIn("ref: ${{ github.sha }}", workflow)
         for text in (workflow, existing):
             self.assertIn("group: spectr-release\n", text)
