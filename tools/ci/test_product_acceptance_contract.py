@@ -35,16 +35,25 @@ workflow_commands = "\n".join(
     line for line in workflow.splitlines()
     if not line.lstrip().startswith("#"))
 release_workflow = (ROOT / ".github/workflows/release.yml").read_text()
+intel_backfill_workflow = (ROOT / ".github/workflows/release-intel-backfill.yml").read_text()
 
 
 @lru_cache
-def release_steps(text):
-    """Read the executable release steps in workflow order."""
-    document = json.loads(subprocess.check_output(
+def parsed_workflow(text):
+    """Parse workflow configuration as YAML."""
+    return json.loads(subprocess.check_output(
         ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"],
         input=text, text=True,
     ))
-    return document["jobs"]["publish"]["steps"]
+
+
+def release_steps(text):
+    return parsed_workflow(text)["jobs"]["publish"]["steps"]
+
+
+def release_route(text, job):
+    config = parsed_workflow(text)["jobs"][job]
+    return config["runs-on"], config.get("if", "")
 
 
 def workflow_step(text, name):
@@ -365,12 +374,17 @@ checks = {
         "'Spectr M5 product-acceptance gate' }}\n" in workflow
         and config["governance"]["required_status_checks"] == ["Spectr M5 product-acceptance gate"]),
     "exact labels": "runs-on: [self-hosted, macOS, ARM64, spectr-build, spectr-build-vm, spectr-gate-fast]" in workflow,
-    # Release signing must target the m5studio-only label. The generic Spectr
-    # labels are shared by acceptance hosts and cannot constrain GitHub's job
-    # assignment on their own.
-    "release runner is isolated": (
-        "runs-on: [self-hosted, macOS, ARM64, spectr-build, spectr-build-vm, spectr-release]"
-        in release_workflow
+    # The native release runner advertises no acceptance or guest labels.
+    "release workflows require the native signing runner and a protected release branch": (
+        all(labels == ["self-hosted", "macOS", "ARM64", "spectr-release"]
+            and condition == (
+                "github.repository == 'danielraffel/spectr' && github.ref_protected"
+                " && startsWith(github.ref, 'refs/heads/release/v')"
+            )
+            for labels, condition in (
+                release_route(release_workflow, "publish"),
+                release_route(intel_backfill_workflow, "backfill"),
+            ))
     ),
     # GitHub's macOS images still provide Bash 3.2.  Bash 4-only lowercase
     # parameter expansion (`${VAR,,}`) aborts the release before any artifact

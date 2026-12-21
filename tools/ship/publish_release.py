@@ -328,7 +328,7 @@ def backfill_intel(version: str, pkg: Path, target: str, sdk_sha: str,
     A failed terminal check is a failure, even if upload itself succeeded.
     """
     if not dry_run and not _backfill_actions_context():
-        raise ValueError("Intel backfill publication requires the main-only release-intel-backfill Actions workflow")
+        raise ValueError("Intel backfill publication requires the protected release-intel-backfill Actions workflow")
     if (not re.fullmatch(r"\d+\.\d+\.\d+", version)
             or not re.fullmatch(r"[0-9a-f]{40}", target)
             or not re.fullmatch(r"[0-9a-f]{40}", sdk_sha)
