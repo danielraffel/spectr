@@ -71,9 +71,11 @@ permissions:
 jobs:
   publish:
     name: Build and publish Spectr release
-    # TartCI verifies native signing-runner identity and protected release
-    # branch admission in the job-start hook before checkout.
-    if: github.repository == 'danielraffel/spectr' && github.ref_protected
+    # Deploy TartCI's job-start hook to enforce runner identity and release
+    # branch admission before enabling this runner for Spectr.
+    if: >-
+      github.repository == 'danielraffel/spectr' && github.ref_protected
+      && startsWith(github.ref, 'refs/heads/release/v')
     runs-on: [self-hosted, macOS, ARM64, spectr-release]
     timeout-minutes: 180
     env:

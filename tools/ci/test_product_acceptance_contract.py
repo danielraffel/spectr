@@ -375,9 +375,12 @@ checks = {
         and config["governance"]["required_status_checks"] == ["Spectr M5 product-acceptance gate"]),
     "exact labels": "runs-on: [self-hosted, macOS, ARM64, spectr-build, spectr-build-vm, spectr-gate-fast]" in workflow,
     # The native release runner advertises no acceptance or guest labels.
-    "release workflows require the native signing runner and a protected ref": (
+    "release workflows require the native signing runner and a protected release branch": (
         all(labels == ["self-hosted", "macOS", "ARM64", "spectr-release"]
-            and "github.ref_protected" in condition
+            and condition == (
+                "github.repository == 'danielraffel/spectr' && github.ref_protected"
+                " && startsWith(github.ref, 'refs/heads/release/v')"
+            )
             for labels, condition in (
                 release_route(release_workflow, "publish"),
                 release_route(intel_backfill_workflow, "backfill"),
