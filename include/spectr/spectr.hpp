@@ -1811,6 +1811,15 @@ private:
                              float value, bool emit_gesture = true);
     static void param_sync_trampoline_(void* ctx, const ParamSyncTask&) noexcept;
 
+    /// The report and the viewport it was designed against, read together
+    /// under processing_state_mutex_ so the key and the payload derive from
+    /// one revision.
+    struct SpectralResolutionSnapshot {
+        pulp::signal::SpectralBandResolution report;
+        float min_hz = 0.0f;
+        float max_hz = 0.0f;
+    };
+    [[nodiscard]] bool spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) const noexcept;
 #if defined(SPECTR_NATIVE_EDITOR)
     // Matches Pulp's framework-reserved `PLST` command in pending pulp#7712.
     // Keeping the consumer on the existing registry surface lets the current
@@ -1933,6 +1942,7 @@ private:
     // Last freeze display sent: bit 0 frozen, 1 driven, 2-3 Freeze LFOs,
     // 4-5 Length LFOs; -1 before the first.
     std::int64_t native_freeze_display_ = -1;
+    std::int64_t native_resolution_key_ = -1;
     // Scratch for the display-time LFO reconstruction. A member rather than a
     // local so a BandField is not built on the stack every frame.
     BandField     native_modulation_drawn_{};
@@ -1985,6 +1995,13 @@ private:
     /// Tell the editor when the LFOs drive Freeze or Length, and the
     /// LIVE/FROZEN state the audio owner is playing. Sent on change only.
     void publish_freeze_display_();
+    /// The spectral-resolution disclosure: built from the prepared processor,
+    /// or nullopt before it is prepared. Published on change from the tick,
+    /// so an editor opened before the host activated the plug-in still gets it.
+    static std::optional<choc::value::Value> make_spectral_resolution_payload_(
+        const SpectralResolutionSnapshot& snapshot);
+    static std::int64_t spectral_resolution_key_(const SpectralResolutionSnapshot& snapshot);
+    void publish_spectral_resolution_();
     // Fixture-only. Writes the laid-out tree plus its depth sidecar under
     // SPECTR_DRAG_DUMP_PREFIX for one named stage of a gesture, so "during"
     // and "after" are two artifacts rather than one interpretation.

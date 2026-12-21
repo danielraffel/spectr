@@ -2,7 +2,7 @@ name: Spectr Intel installer backfill
 
 # An already qualified, signed/notarized Intel installer can repair the Intel
 # asset on an existing product tag without republishing the other platforms.
-# Release mutation uses this trusted main workflow's GITHUB_TOKEN: local
+# Release mutation uses the protected release workflow's GITHUB_TOKEN: local
 # ghapp's privileged grammar intentionally does not allow upload --clobber.
 on:
   workflow_dispatch:
@@ -41,8 +41,8 @@ permissions:
 
 jobs:
   backfill:
-    if: github.repository == 'danielraffel/spectr' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, macOS, ARM64, spectr-build, spectr-build-vm, spectr-release]
+    if: github.repository == 'danielraffel/spectr' && github.ref_protected && startsWith(github.ref, 'refs/heads/release/v')
+    runs-on: [self-hosted, macOS, ARM64, spectr-release]
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

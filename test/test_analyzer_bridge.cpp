@@ -90,7 +90,7 @@ void feed_sine(spectr::Spectr& plugin, double hz, int block, int total_samples,
     }
 }
 
-float peak_near_bin(const pulp::view::SpectrumData& spectrum,
+float peak_near_bin(const spectr::pulp_ui::SpectrumData& spectrum,
                     int expected_bin, int radius = 2) {
     float peak_db = spectrum.floor_db;
     for (int bin = std::max(0, expected_bin - radius);
@@ -109,13 +109,13 @@ TEST_CASE("Analyzer bridge: spectrum populates after enough audio is fed") {
     PreparedSpectr s{};
     CHECK(s.processor->bridge().fft_size() == spectr::kAnalyzerFftSize);
     CHECK(s.processor->bridge().num_bins()
-          <= pulp::view::SpectrumData::kMaxBins);
+          <= spectr::pulp_ui::SpectrumData::kMaxBins);
     feed_sine(*s.processor, 1000.0, 256, settled_samples());
     drain_analyzer(*s.processor);
 
     const auto& spec = s.processor->read_spectrum();
     CHECK(spec.num_bins > 0);
-    CHECK(spec.num_bins <= pulp::view::SpectrumData::kMaxBins);
+    CHECK(spec.num_bins <= spectr::pulp_ui::SpectrumData::kMaxBins);
 
     bool any_live = false;
     for (int k = 0; k < spec.num_bins; ++k) {
@@ -405,9 +405,9 @@ namespace {
 // larger than the prepared maximum fails closed and renders silence.
 constexpr int kHostBlock = 480;
 
-pulp::view::VisualizationConfig bounded_in_order_config() {
+spectr::pulp_ui::VisualizationConfig bounded_in_order_config() {
     auto config = spectr::analyzer_config(kSampleRate, 2);
-    config.backlog_policy = pulp::view::VisualizationBacklogPolicy::in_order;
+    config.backlog_policy = spectr::pulp_ui::VisualizationBacklogPolicy::in_order;
     config.max_frames_per_poll = 2048;
     return config;
 }
@@ -423,7 +423,7 @@ TEST_CASE("Analyzer bridge: the editor's analyzer runs the latest_window policy"
           "[analyzer][drain]") {
     const auto config = spectr::analyzer_config(kSampleRate, 2);
     CHECK(config.backlog_policy
-          == pulp::view::VisualizationBacklogPolicy::latest_window);
+          == spectr::pulp_ui::VisualizationBacklogPolicy::latest_window);
     CHECK(config.fft_size == spectr::kAnalyzerFftSize);
     CHECK(config.capture_buffer_frames == spectr::kAnalyzerCaptureFrames);
 }

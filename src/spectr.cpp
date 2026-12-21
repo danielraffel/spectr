@@ -560,8 +560,7 @@ pulp::signal::SpectralBandLayout Spectr::make_mask_layout_() const noexcept {
     return mask_layout;
 }
 
-bool Spectr::spectral_resolution(
-    pulp::signal::SpectralBandResolution& out_resolution) const noexcept {
+bool Spectr::spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) const noexcept {
     if (!processor_prepared_) return false;
     // make_mask_layout_ reads field_/viewport_/layout_; hold the same lock
     // the writers (UI, sync worker, restore) serialize against.
@@ -574,9 +573,23 @@ bool Spectr::spectral_resolution(
     // It is a value and not a pointer dereference because a mode switch can
     // replace the renderer from another control thread, and this runs on the
     // editor's.
-    return pulp::signal::analyze_spectral_band_resolution(
-        make_mask_layout_(), active_design_grid_,
-        static_cast<float>(sample_rate_), out_resolution);
+    // The viewport is read under the same lock as the analysis, so the report
+    // and the range a caller publishes with it are one revision.
+    if (!pulp::signal::analyze_spectral_band_resolution(
+            make_mask_layout_(), active_design_grid_,
+            static_cast<float>(sample_rate_), out.report))
+        return false;
+    out.min_hz = viewport_.min_hz;
+    out.max_hz = viewport_.max_hz;
+    return true;
+}
+
+bool Spectr::spectral_resolution(
+    pulp::signal::SpectralBandResolution& out_resolution) const noexcept {
+    SpectralResolutionSnapshot snapshot;
+    if (!spectral_resolution_snapshot_(snapshot)) return false;
+    out_resolution = snapshot.report;
+    return true;
 }
 
 void Spectr::publish_audio_modulation_state_() noexcept {
