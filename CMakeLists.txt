@@ -322,9 +322,26 @@ else()
         "Resolved Pulp SDK exports no Pulp::view-native target; refusing the legacy view fallback")
 endif()
 
-set(SPECTR_NATIVE_ASSET_SOURCES
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(_spectr_header_stage "${CMAKE_CURRENT_BINARY_DIR}/materialized-header")
+# Keep the capture and its source provenance intact. Stage the actual embeddable
+# header assets from it so all native formats use the same reviewed layout.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     native-ui/materialized/runtime.js
     native-ui/materialized/materialized-document.runtime.json
+    tools/patch_materialized_header_chip_slot.py
+    tools/patch_materialized_tracing_badge.py
+    tools/stage_materialized_header.py)
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_materialized_header.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized"
+            "${_spectr_header_stage}"
+    COMMAND_ERROR_IS_FATAL ANY)
+
+set(SPECTR_NATIVE_ASSET_SOURCES
+    "${_spectr_header_stage}/runtime.js"
+    "${_spectr_header_stage}/materialized-document.runtime.json"
     native-ui/materialized/design.js
     # The help overlay's copy, deliberately its own asset rather than text
     # inside the materialized document. That document is a checked-in artifact
@@ -338,11 +355,10 @@ set(SPECTR_NATIVE_ASSET_SOURCES
 # The materialized document is the source of truth for captured image assets.
 # Enumerate its references at configure time so a new capture cannot silently
 # ship an image that the native editor package does not mount.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 execute_process(
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_assets.py
-            ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+            "${_spectr_header_stage}/materialized-document.runtime.json"
             ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized
             --source ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/design.js
             --cmake
@@ -362,7 +378,10 @@ set(_spectr_embedded_file_entries "")
 foreach(_spectr_asset IN LISTS SPECTR_NATIVE_ASSET_SOURCES)
     get_filename_component(_spectr_asset_name "${_spectr_asset}" NAME)
     string(MAKE_C_IDENTIFIER "${_spectr_asset_name}" _spectr_asset_symbol)
-    if(IS_ABSOLUTE "${_spectr_asset}")
+    get_filename_component(_spectr_asset_parent "${_spectr_asset}" DIRECTORY)
+    if(_spectr_asset_parent STREQUAL _spectr_header_stage)
+        set(_spectr_package_path "${_spectr_asset_name}")
+    elseif(IS_ABSOLUTE "${_spectr_asset}")
         file(RELATIVE_PATH _spectr_package_path
             "${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized"
             "${_spectr_asset}")
@@ -383,7 +402,6 @@ configure_file(
 # by native_shot and the shipping native editor; embedding a runtime without
 # them produces a visually valid home frame that cannot satisfy interaction
 # contracts.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME Spectr-reaper-production-audio-oracles
     COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_reaper_production_audio.py)
@@ -403,14 +421,14 @@ set_tests_properties(Spectr-materialized-pseudo-plane PROPERTIES TIMEOUT 30)
 add_test(NAME Spectr-materialized-native-assets
     COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_assets.py
-        ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+        "${_spectr_header_stage}/materialized-document.runtime.json"
         ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized
         --source ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/design.js
         --package-header ${CMAKE_CURRENT_BINARY_DIR}/spectr_native_embedded_files.hpp)
 add_test(NAME Spectr-materialized-native-assets-negative-control
     COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_assets.py
-        ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+        "${_spectr_header_stage}/materialized-document.runtime.json"
         ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized
         --source ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/design.js
         --package-header ${CMAKE_CURRENT_BINARY_DIR}/spectr_native_embedded_files.hpp
@@ -421,7 +439,7 @@ set_tests_properties(Spectr-materialized-native-assets-negative-control PROPERTI
 execute_process(
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_markers.py
-            ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+            "${_spectr_header_stage}/materialized-document.runtime.json"
     RESULT_VARIABLE _spectr_native_marker_check
     OUTPUT_VARIABLE _spectr_native_marker_output
     ERROR_VARIABLE _spectr_native_marker_error
@@ -1021,6 +1039,15 @@ else()
     list(APPEND _spectr_test_ui_libraries Pulp::view)
 endif()
 
+# A Vellum-mode SDK ships no definition of add_app_update_handlers()
+# (pulp-format-view is empty there). A test target that compiles
+# editor_bridge.cpp also needs Spectr's own Vellum answer, as the products do.
+function(spectr_add_vellum_app_updates target)
+    if(PULP_SDK_UI_FROM_VELLUM)
+        target_sources(${target} PRIVATE src/ui/vellum_editor_app_updates.cpp)
+    endif()
+endfunction()
+
 add_executable(Spectr-test
     test/test_spectr.cpp
     test/test_modulation_routing.cpp
@@ -1053,6 +1080,7 @@ add_executable(Spectr-test
     test/test_auto_gain_v2_transients.cpp
     ${SPECTR_TEST_SOURCES}
 )
+spectr_add_vellum_app_updates(Spectr-test)
 if(SPECTR_SDK_HAS_DESIGN_IMPORT)
     # Import-fidelity exercises pulp::view::parse_claude_bundle, which is
     # intentionally absent from the normal browser-free SDK. Keep the cases
@@ -1181,6 +1209,7 @@ catch_discover_tests(Spectr-loudness-compensation-test)
 # so the Spectr it renders is the one the gates measure.
 add_executable(Spectr-autogain-sweep EXCLUDE_FROM_ALL
     tools/autogain_sweep.cpp ${SPECTR_TEST_SOURCES})
+spectr_add_vellum_app_updates(Spectr-autogain-sweep)
 target_link_libraries(Spectr-autogain-sweep PRIVATE
     ${_spectr_test_ui_libraries} ${SPECTR_TEST_ASSET_TARGET})
 target_include_directories(Spectr-autogain-sweep PRIVATE
@@ -1191,6 +1220,7 @@ target_compile_definitions(Spectr-autogain-sweep PRIVATE ${_spectr_sweep_defs})
 if(SPECTR_SHARED_PRODUCT_ACCEPTANCE)
     add_executable(Spectr-shared-product-acceptance EXCLUDE_FROM_ALL
         test/test_shared_product_acceptance.cpp ${SPECTR_NATIVE_SOURCES})
+    spectr_add_vellum_app_updates(Spectr-shared-product-acceptance)
     target_link_libraries(Spectr-shared-product-acceptance PRIVATE
         ${_spectr_test_ui_libraries} Catch2::Catch2WithMain spectr_native_assets)
     target_compile_definitions(Spectr-shared-product-acceptance PRIVATE
@@ -5212,6 +5242,7 @@ if((TARGET ${SPECTR_NATIVE_CLAP_TARGET} OR TARGET ${SPECTR_NATIVE_VST3_TARGET} O
         test/test_built_clap.cpp
         test/test_clap_flush_parity.cpp
         ${SPECTR_TEST_SOURCES})
+    spectr_add_vellum_app_updates(Spectr-artifact-test)
     target_link_libraries(Spectr-artifact-test PRIVATE
         Pulp::host ${_spectr_test_ui_libraries}
         Catch2::Catch2WithMain ${SPECTR_TEST_ASSET_TARGET})

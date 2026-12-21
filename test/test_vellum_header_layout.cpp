@@ -206,6 +206,24 @@ TEST_CASE("Header chip clears the readouts in every chip mode", "[vellum][editor
     }
 }
 
+TEST_CASE("Tracing badge clears the header controls", "[vellum][editor][header]") {
+    HeaderEditor h;
+    h.show_chip("zero_latency", "{processing:true, provider_state:'shared_ready', actual:{gpu_selected:'5', cpu_fallback:'0'}}");
+    REQUIRE(spectr_test::evaluate(h.bridge(),
+        "(() => { globalThis.__spectrShowTracingBadge(); return 'ok'; })()") == "ok");
+    h.settle();
+    const auto boxes = spectr_test::evaluate(h.bridge(), R"JS((() => {
+        const badge = document.querySelector('[data-spectr-tracing-badge]');
+        const chip = document.querySelector('[data-spectr-gpu-mode-indicator]');
+        const b = badge.getBoundingClientRect();
+        const c = chip.getBoundingClientRect();
+        return JSON.stringify({badge_top:b.y, badge_height:b.height, chip_bottom:c.y+c.height});
+    })())JS");
+    const auto bounds = choc::json::parse(boxes);
+    CHECK(bounds["badge_height"].getWithDefault(0.0) > 0);
+    CHECK(bounds["badge_top"].getWithDefault(0.0) > bounds["chip_bottom"].getWithDefault(0.0));
+}
+
 // Writes the editor's back buffer for each chip mode when
 // SPECTR_HEADER_CAPTURE_DIR is set, so the header can be looked at. Nothing is
 // asserted from the pixels.
@@ -215,6 +233,8 @@ TEST_CASE("Header captures", "[vellum][editor][header][capture]") {
     HeaderEditor h;
     auto* gpu = h.root->plugin_view_host();
     if (!gpu || !gpu->is_gpu_backed()) SKIP("needs a GPU");
+    REQUIRE(h.root->editor_content_ready());
+    gpu->resume_presentation();
     const auto grab = [&](const char* name) {
         REQUIRE(gpu->present_first_frame());
         const auto png = gpu->capture_back_buffer_png();

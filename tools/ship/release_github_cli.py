@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Select the Homebrew GitHub CLI, never a fleet PATH authentication shim.
 
-Only the named main Actions workflow uses its ordinary GITHUB_TOKEN this way.
+Only the named protected release Actions workflow uses its ordinary GITHUB_TOKEN this way.
 Local dry-run reads continue using the normal Shipyard authentication wrapper.
 """
 from __future__ import annotations
@@ -17,11 +17,13 @@ HOMEBREW = Path("/opt/homebrew")
 
 
 def actions_context() -> bool:
+    ref = os.environ.get("GITHUB_REF", "")
     return (os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("GITHUB_REPOSITORY") == REPOSITORY
-            and os.environ.get("GITHUB_REF") == "refs/heads/main"
+            and os.environ.get("GITHUB_REF_PROTECTED") == "true"
+            and re.fullmatch(r"refs/heads/release/v\d+\.\d+\.\d+", ref)
             and os.environ.get("GITHUB_WORKFLOW_REF") ==
-            f"{REPOSITORY}/.github/workflows/release-intel-backfill.yml@refs/heads/main"
+            f"{REPOSITORY}/.github/workflows/release-intel-backfill.yml@{ref}"
             and bool(os.environ.get("GH_TOKEN")))
 
 
@@ -52,7 +54,7 @@ def digest(binary: Path) -> str:
 
 def actions_gh() -> str:
     if not actions_context():
-        raise ValueError("release gh requires the named main-only Actions workflow")
+        raise ValueError("release gh requires the named protected release Actions workflow")
     binary = resolve_binary()
     if (os.environ.get("SPECTR_RELEASE_GH") != str(binary)
             or os.environ.get("SPECTR_RELEASE_GH_SHA256") != digest(binary)):
@@ -62,7 +64,7 @@ def actions_gh() -> str:
 
 def main() -> None:
     if not actions_context():
-        raise SystemExit("release gh selection requires the named main-only Actions workflow")
+        raise SystemExit("release gh selection requires the named protected release Actions workflow")
     binary = resolve_binary()
     result = subprocess.run([str(binary), "--version"], check=True, capture_output=True, text=True)
     if not re.match(r"gh version \d+\.\d+\.\d+", result.stdout):

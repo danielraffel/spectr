@@ -97,8 +97,8 @@ def escaped(value):
     return json.dumps(value)[1:-1]
 
 
-def main():
-    raw = open(PATH, encoding="utf-8").read()
+def main(document_path=PATH):
+    raw = open(document_path, encoding="utf-8").read()
     badge_start = escaped('function SpectrTracingBadge() {')
     if raw.count(badge_start) == 1:
         start = raw.index(badge_start)
@@ -122,7 +122,7 @@ def main():
             escaped('    // at right 8 keeps the debug badge aligned with the header.\n'),
         )
         raw = raw[:start] + badge + raw[end:]
-        with open(PATH, "w", encoding="utf-8") as handle:
+        with open(document_path, "w", encoding="utf-8") as handle:
             handle.write(raw)
         print("applied         tracing badge clears the controls")
         return 0
@@ -151,7 +151,7 @@ def main():
     document = json.loads(raw)
     if not isinstance(document.get('html'), str):
         sys.exit('FAIL: the patched document no longer carries an html payload')
-    open(PATH, 'w', encoding='utf-8').write(raw)
+    open(document_path, 'w', encoding='utf-8').write(raw)
     print('written', PATH)
     return 0
 
