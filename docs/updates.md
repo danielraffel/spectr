@@ -234,24 +234,25 @@ number.
    minutes (CDN propagation) and fails loudly if "latest" never moves -- a
    prerelease, a missing asset, or a tag on an older commit.
 
-The combined release workflow is manually dispatched on a prepared
-`release/vX.Y.Z` branch with checked-in `release-notes.md`. A push alone does
+The combined release workflow is manually dispatched on a prepared, protected
+`release/vX.Y.Z` branch with checked-in notes for that version. A push alone does
 not publish anything. First build both Windows ZIPs from that exact, clean
-branch head and complete the separate ARM64, ARM64EC, and x64 DAW UI, audio, and trace
-checks. Run `tools/ship/check_windows_release.py` against the branch SHA and
-version. Create a **draft** `vX.Y.Z` release targeted at that SHA and upload
-all three Windows ZIPs (native ARM64, ARM64EC, and x64). Keep it a draft while
+branch head and complete the separate ARM64 and x64 DAW UI, audio, and trace
+checks. Include ARM64EC only when an independently qualified provider is
+available. Run `tools/ship/check_windows_release.py` against the branch SHA
+and version. Create a **draft** `vX.Y.Z` release targeted at that SHA and upload
+the required native ARM64 and x64 ZIPs. Keep it a draft while
 the macOS job runs.
 
 Use `gh release view vX.Y.Z --json assets` to obtain each staged ZIP's
 `apiUrl` and `digest` (without putting credentials in workflow inputs).
 Dispatch `.github/workflows/release.yml` on `release/vX.Y.Z` with
-`windows_arm64_url`, `windows_arm64_sha256`, `windows_arm64ec_url`,
-`windows_arm64ec_sha256`, `windows_x64_url`, and `windows_x64_sha256`. The
-transient Tart guest authenticates to the draft, requires the tag and all three
-asset identities to match the exact branch head,
-downloads the ZIPs, checks their digests and embedded source, then builds,
-signs, and notarizes the macOS package. `publish_release.py --reuse-draft
+`windows_arm64_url`, `windows_arm64_sha256`, `windows_x64_url`, and
+`windows_x64_sha256`. If a qualified ARM64EC ZIP is staged, add
+`windows_arm64ec_url` and `windows_arm64ec_sha256`. The dedicated native
+signing runner authenticates to the draft and requires the tag and supplied
+asset identities to match the exact branch head. After it downloads the ZIPs
+and checks their digests and embedded source, it builds, signs, and notarizes the macOS package. `publish_release.py --reuse-draft
 --require-windows` checks the draft again, uploads the macOS package and
 appcast, verifies the complete platform set, publishes it, and checks the live
 Sparkle feed. A failure before publication leaves the draft for inspection and
