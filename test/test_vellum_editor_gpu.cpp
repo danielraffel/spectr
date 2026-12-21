@@ -317,9 +317,47 @@ TEST_CASE("Vellum editor opened before prepare gets its spectral resolution once
     settle(30);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "1");
 
+    // Once prepared, startup and explicit reads must not emit a second
+    // report or replay the old sample rate after the next native tick.
+    bridge.load_script(R"js((() => {
+      globalThis.__spectrPreparedRead = null;
+      window.pulp.postMessage('editor_ready');
+      window.pulp.postMessage('spectral_resolution_request').then(result => {
+        globalThis.__spectrPreparedRead = result.payload.sample_rate;
+      });
+    })();)js", "spectr-resolution-prepared-reads");
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrPreparedRead") == "48000");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "1");
+
     prepare(96000.0);
     settle(20);
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "2");
     CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "96000");
+
+    bridge.load_script(R"js((() => {
+      globalThis.__spectrLateResolutionRate = 0;
+      window.pulp.on('spectral_resolution', message => {
+        globalThis.__spectrLateResolutionRate = message.payload.sample_rate;
+      });
+    })();)js", "spectr-resolution-late-subscriber");
+    settle(3);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrLateResolutionRate") == "96000");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "2");
+
+    bridge.load_script(R"js((() => {
+      window.pulp.postMessage('editor_ready');
+      globalThis.__spectrPublishNativeMessage('spectral_resolution', {
+        sample_rate: 88200, fft_size: 8192, represented_bands: 32,
+        active_bands: 32, fully_represented: true, min_hz: 20, max_hz: 20000
+      });
+    })();)js", "spectr-resolution-stale-read");
+    settle(20);
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionPublications") == "3");
+    CHECK(spectr_test::evaluate(bridge, "globalThis.__spectrResolutionRate") == "88200");
+
+    processor.release();
+    pulp::signal::SpectralBandResolution resolution;
+    CHECK_FALSE(processor.spectral_resolution(resolution));
 #endif
 }
