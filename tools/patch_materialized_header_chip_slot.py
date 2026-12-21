@@ -164,18 +164,21 @@ def apply_runtime_js(source):
         olds = [_pattern(path, left) for left in _befores(before)]
         new = _pattern(path, after)
         found_olds = [len(pattern.findall(source)) for pattern in olds]
-        found_old, found_new = sum(found_olds), len(new.findall(source))
+        new_boxes = new.findall(source)
+        found_old, found_new = sum(found_olds), len(new_boxes)
         if found_old and found_new:
             raise ValueError(f"{path}: some copies moved and some did not")
         if not found_old and not found_new:
             raise ValueError(f"{path}: no layout binding found in runtime.js")
+        if width is not None and any(float(box_width) != width for _, box_width, _ in new_boxes):
+            raise ValueError(f"{path}: patched runtime binding has an unexpected width")
         count = found_old or found_new
         if copies is None:
             copies = count
         elif count != copies:
             raise ValueError(f"{path}: {count} copies, expected {copies}")
         if found_old:
-            def swap(match, left=after, new_width=width, prefix_len=None):
+            def swap(match, left=after, new_width=width):
                 text = match.group(0)
                 head = text[:text.index('"left": ')]
                 w = match.group(2) if new_width is None else number(new_width)
@@ -187,10 +190,10 @@ def apply_runtime_js(source):
     return source, changed
 
 
-def main():
-    with open(PATH, encoding="utf-8") as handle:
+def main(document_path=PATH, runtime_path=RUNTIME_JS):
+    with open(document_path, encoding="utf-8") as handle:
         document = json.load(handle)
-    with open(RUNTIME_JS, encoding="utf-8", newline="") as handle:
+    with open(runtime_path, encoding="utf-8", newline="") as handle:
         script = handle.read()
     try:
         changed = apply_document(document)
@@ -202,10 +205,10 @@ def main():
         print("already applied  the header chip has its own slot")
         return 0
     if changed:
-        with open(PATH, "w", encoding="utf-8") as handle:
+        with open(document_path, "w", encoding="utf-8") as handle:
             json.dump(document, handle, ensure_ascii=False, separators=(",", ":"))
     if script_changed:
-        with open(RUNTIME_JS, "w", encoding="utf-8", newline="") as handle:
+        with open(runtime_path, "w", encoding="utf-8", newline="") as handle:
             handle.write(script)
     print("applied  the header chip has its own slot")
     return 0
