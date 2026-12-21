@@ -88,6 +88,10 @@ struct GpuEditor {
         root->set_frame_clock(&clock);
         root->editor_opened();
         settle();
+        // This fixture mounts the document directly without a native parent,
+        // so Editor::attach does not run the production readiness gate.
+        REQUIRE(root->editor_content_ready());
+        gpu->resume_presentation();
     }
 
     vellum::view::WidgetBridge& bridge() {

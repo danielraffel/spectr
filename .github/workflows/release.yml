@@ -4,7 +4,7 @@ name: Spectr Release
 # are available as authenticated assets on a pre-created draft vX.Y.Z release
 # targeted at the same commit. ARM64EC remains parked under PARKED/windows #382
 # until a qualifying provider is available, so its inputs are optional. The
-# transient Tart guest downloads and verifies
+# dedicated native signing runner downloads and verifies
 # them before doing any macOS work, then the publisher fills and publishes
 # that draft atomically.
 on:
@@ -71,10 +71,12 @@ permissions:
 jobs:
   publish:
     name: Build and publish Spectr release
-    # Signed publication is restricted to the trusted m5studio lane. The
-    # acceptance labels are intentionally insufficient: they are shared by
-    # other hosts that may run untrusted product checks.
-    runs-on: [self-hosted, macOS, ARM64, spectr-build, spectr-build-vm, spectr-release]
+    # Deploy TartCI's job-start hook to enforce runner identity and release
+    # branch admission before enabling this runner for Spectr.
+    if: >-
+      github.repository == 'danielraffel/spectr' && github.ref_protected
+      && startsWith(github.ref, 'refs/heads/release/v')
+    runs-on: [self-hosted, macOS, ARM64, spectr-release]
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
