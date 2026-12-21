@@ -322,9 +322,26 @@ else()
         "Resolved Pulp SDK exports no Pulp::view-native target; refusing the legacy view fallback")
 endif()
 
-set(SPECTR_NATIVE_ASSET_SOURCES
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(_spectr_header_stage "${CMAKE_CURRENT_BINARY_DIR}/materialized-header")
+# Keep the capture and its source provenance intact. Stage the actual embeddable
+# header assets from it so all native formats use the same reviewed layout.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     native-ui/materialized/runtime.js
     native-ui/materialized/materialized-document.runtime.json
+    tools/patch_materialized_header_chip_slot.py
+    tools/patch_materialized_tracing_badge.py
+    tools/stage_materialized_header.py)
+execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/stage_materialized_header.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized"
+            "${_spectr_header_stage}"
+    COMMAND_ERROR_IS_FATAL ANY)
+
+set(SPECTR_NATIVE_ASSET_SOURCES
+    "${_spectr_header_stage}/runtime.js"
+    "${_spectr_header_stage}/materialized-document.runtime.json"
     native-ui/materialized/design.js
     # The help overlay's copy, deliberately its own asset rather than text
     # inside the materialized document. That document is a checked-in artifact
@@ -338,11 +355,10 @@ set(SPECTR_NATIVE_ASSET_SOURCES
 # The materialized document is the source of truth for captured image assets.
 # Enumerate its references at configure time so a new capture cannot silently
 # ship an image that the native editor package does not mount.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 execute_process(
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_assets.py
-            ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+            "${_spectr_header_stage}/materialized-document.runtime.json"
             ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized
             --source ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/design.js
             --cmake
@@ -362,7 +378,10 @@ set(_spectr_embedded_file_entries "")
 foreach(_spectr_asset IN LISTS SPECTR_NATIVE_ASSET_SOURCES)
     get_filename_component(_spectr_asset_name "${_spectr_asset}" NAME)
     string(MAKE_C_IDENTIFIER "${_spectr_asset_name}" _spectr_asset_symbol)
-    if(IS_ABSOLUTE "${_spectr_asset}")
+    get_filename_component(_spectr_asset_parent "${_spectr_asset}" DIRECTORY)
+    if(_spectr_asset_parent STREQUAL _spectr_header_stage)
+        set(_spectr_package_path "${_spectr_asset_name}")
+    elseif(IS_ABSOLUTE "${_spectr_asset}")
         file(RELATIVE_PATH _spectr_package_path
             "${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized"
             "${_spectr_asset}")
@@ -383,7 +402,6 @@ configure_file(
 # by native_shot and the shipping native editor; embedding a runtime without
 # them produces a visually valid home frame that cannot satisfy interaction
 # contracts.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(NAME Spectr-reaper-production-audio-oracles
     COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/test_reaper_production_audio.py)
@@ -403,14 +421,14 @@ set_tests_properties(Spectr-materialized-pseudo-plane PROPERTIES TIMEOUT 30)
 add_test(NAME Spectr-materialized-native-assets
     COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_assets.py
-        ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+        "${_spectr_header_stage}/materialized-document.runtime.json"
         ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized
         --source ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/design.js
         --package-header ${CMAKE_CURRENT_BINARY_DIR}/spectr_native_embedded_files.hpp)
 add_test(NAME Spectr-materialized-native-assets-negative-control
     COMMAND ${Python3_EXECUTABLE} -B
         ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_assets.py
-        ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+        "${_spectr_header_stage}/materialized-document.runtime.json"
         ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized
         --source ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/design.js
         --package-header ${CMAKE_CURRENT_BINARY_DIR}/spectr_native_embedded_files.hpp
@@ -421,7 +439,7 @@ set_tests_properties(Spectr-materialized-native-assets-negative-control PROPERTI
 execute_process(
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_materialized_native_markers.py
-            ${CMAKE_CURRENT_SOURCE_DIR}/native-ui/materialized/materialized-document.runtime.json
+            "${_spectr_header_stage}/materialized-document.runtime.json"
     RESULT_VARIABLE _spectr_native_marker_check
     OUTPUT_VARIABLE _spectr_native_marker_output
     ERROR_VARIABLE _spectr_native_marker_error
