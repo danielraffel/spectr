@@ -687,7 +687,7 @@ if(SPECTR_VELLUM_EDITOR_PACKAGE)
     # script compiles from source as before.
     vellum_add_js_bytecode(spectr_js_bytecode
         SOURCES
-            native-ui/materialized/runtime.js
+            "${_spectr_header_stage}/runtime.js"
             native-ui/materialized/design.js
             native-ui/materialized/help-content.js
         NAMESPACE spectr_bytecode
