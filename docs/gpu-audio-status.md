@@ -106,6 +106,21 @@ SDK. The diagnostic proof interposes the Dawn proc table and cannot
 run inside the Vellum provider. The legacy diagnostic build exercises
 Tracking DSP, including CPU fallback, outside the Vellum editor.
 
+### Local Vellum provider verification
+
+The candidate SDK from [Pulp PR 14002](https://github.com/Generous-Corp/pulp/pull/14002)
+configured Spectr with the Vellum editor and Tracking GPU enabled. All
+four Tracking GPU CTests passed on Apple Silicon. The paced test
+selected GPU output for 255 of 256 quanta at 128-frame host callbacks
+and 202 of 512 at 64 frames. It used aligned CPU fallback during mask
+replacement and transport seeks, then resumed GPU delivery. The largest
+audio residual in this run was below 9 × 10⁻⁸ in sample amplitude.
+
+The standalone and AU also built with test seams disabled. The results
+above are from the processor test harness. The release SDK still needs
+to export the shared convolver, followed by verification in the signed
+standalone and hosted AU.
+
 ## GPU processing: a Mixing choice, off by default per instance
 
 GPU processing is a saved, non-automatable session setting that selects
