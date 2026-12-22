@@ -54,10 +54,9 @@ hop and 32--64 editable bands. More editable bands must not be presented as
 an FFT quality setting, and increasing the FFT size does not require exposing
 more hit targets in the editor.
 
-The shared renderer is currently selected for the `linear_phase` (Mixing)
-path. Tracking remains the low-latency CPU path. This is intentional: the
-first useful GPU opportunity is more parallel work with explicit latency
-budget, not replacing a small CPU operation with a GPU submission.
+Mixing uses the shared spectral renderer when GPU processing is enabled.
+Tracking has a separate minimum-phase convolver and defaults to CPU.
+On supported Apple Silicon builds it offers GPU as an opt-in choice.
 
 The preferred product policy is automatic selection. A future policy can keep
 Tracking on the CPU and select the shared GPU path for Mixing, larger FFT
@@ -67,11 +66,9 @@ GPU output is late or unavailable. The UI should report the selected engine
 and those outcomes; it should not imply that a GPU label guarantees that every
 part of the plugin ran on the GPU.
 
-Forced CPU/GPU selection remains useful for developer A/B runs, but belongs
-behind an experimental control until a real backend mode-setting seam exists.
-The compact status surface may be hidden independently through the GPU stats
-setting. Build information remains the place for provenance and detailed
-diagnostics.
+The CPU/GPU control selects the backend for the active mode. The compact
+status surface may be hidden independently through the GPU stats setting.
+Build information includes provenance and detailed diagnostics.
 
 Native package note: the installed editor executes
 `native-ui/materialized/materialized-document.runtime.json`, not
@@ -126,21 +123,20 @@ delay at 0% and 100% mix with 128-frame callbacks at 48 kHz.
 The release SDK still needs to export the shared convolver before
 the signed standalone and AU can be qualified for publication.
 
-## GPU processing: a Mixing choice, off by default per instance
+## Mixing GPU behavior and latency
 
 GPU processing is a saved, non-automatable session setting that selects
 Mixing's renderer: on, Mixing renders through the shared GPU renderer; off
-(the default), through the CPU linear-phase renderer. Tracking always runs on
-the CPU minimum-phase renderer, and the header chip there is a disabled
-"CPU" readout. In Mixing the chip is the CPU/GPU toggle; Settings > Latency
-carries the same switch with both latency figures. Switching it rebuilds the
+(the default), through the CPU linear-phase renderer. The header chip and
+Settings > Latency expose the Mixing switch and its latency figures.
+Switching it rebuilds the
 renderer through the same path as a Tracking/Mixing switch: one
 latency-changed notification, the new figure reported before the host reads
 it, bounded output, no crossfade.
 
 Reported latency, measured (impulse onset dry, noise cross-correlation peak
 wet, in-process and through the built AU, VST3 and CLAP, at 44.1 and 48 kHz,
-blocks 128 and 512): Tracking 64 samples, Mixing on the CPU 10240 samples
+blocks 128 and 512): CPU Tracking 64 samples, Mixing on the CPU 10240 samples
 (213 ms at 48 kHz), Mixing on the GPU 15360 samples (320 ms at 48 kHz). The
 GPU figure is constant: a block the GPU does not deliver in time is rendered
 by the CPU path at the same alignment, so a fallback never changes the
