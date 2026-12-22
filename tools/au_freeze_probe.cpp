@@ -904,8 +904,13 @@ int latency_check(Options o, int plant) {
                     o.sr, o.block, o.mode.c_str(), int(o.gpu), int(o.tracking_gpu), double(mix), int(o.paced), reported,
                     1000.0 * double(reported) / o.sr, measured[0], measured[1], ok ? "OK" : "MISMATCH");
     }
-    std::printf("%s: reported latency %s the measured delay\n", bad ? "FAIL" : "OK",
-                bad ? "does NOT equal" : "equals");
+    if (o.tracking_gpu) {
+        std::printf("%s: Tracking GPU requires reported and measured delays of 192 samples\n",
+                    bad ? "FAIL" : "OK");
+    } else {
+        std::printf("%s: reported latency %s the measured delay\n", bad ? "FAIL" : "OK",
+                    bad ? "does NOT equal" : "equals");
+    }
     return bad ? 1 : 0;
 }
 
