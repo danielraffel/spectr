@@ -89,7 +89,7 @@ VER="${VER:-$PROJECT_VER}"
 # its installer must carry its own package identifiers so it can never replace
 # the shipping Spectr receipts. The shipping identity keeps every name below.
 DEV_IDENT="$(sed -n 's/^SPECTR_DEV_IDENTITY:STRING=//p' "$CACHE" | tail -1)"
-if [[ -z "$DEV_IDENT" && "$ARCHITECTURES" == arm64 ]] &&
+if [[ -z "$DEV_IDENT" && ",$ARCHITECTURES," == *,arm64,* ]] &&
    ! grep -Eiq '^SPECTR_EXPERIMENTAL_TRACKING_GPU:BOOL=(1|ON|YES|TRUE|Y)$' "$CACHE"; then
   echo "Apple Silicon Spectr release installers require SPECTR_EXPERIMENTAL_TRACKING_GPU=ON" >&2
   exit 2
