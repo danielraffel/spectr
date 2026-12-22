@@ -120,8 +120,11 @@ The standalone, AU, and CLAP also built with test seams disabled.
 The CLAP host restored GPU Tracking from session state, reported 64
 samples in CPU mode and 192 samples in GPU mode, and measured a
 latency-aligned peak difference of 1.79 × 10⁻⁷ in sample amplitude.
-The release SDK still needs to export the shared convolver, followed
-by verification in the signed standalone and hosted AU.
+The hosted AU also reported 64 and 192 samples for the CPU and GPU
+Tracking choices, respectively. Both channels measured the reported
+delay at 0% and 100% mix with 128-frame callbacks at 48 kHz.
+The release SDK still needs to export the shared convolver before
+the signed standalone and AU can be qualified for publication.
 
 ## GPU processing: a Mixing choice, off by default per instance
 

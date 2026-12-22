@@ -104,6 +104,7 @@ struct Options {
     float mix = -1.0f;  // Mix parameter in percent; negative leaves it alone
     bool paced = false; // render at real-time pace (lets a GPU worker deliver)
     bool gpu = false;   // GPU processing for Mixing, set through the saved state
+    bool tracking_gpu = false;
 };
 
 struct Stereo {
@@ -475,7 +476,8 @@ struct Host {
         AudioUnitAddPropertyListener(au, kAudioUnitProperty_TailTime, &Host::listener, this);
         AudioUnitAddPropertyListener(au, kAudioUnitProperty_Latency, &Host::listener, this);
         if (AudioUnitInitialize(au) != noErr) { std::fprintf(stderr, "Initialize failed\n"); return false; }
-        if (opt.gpu && !set_gpu_processing()) return false;
+        if (opt.gpu && !set_gpu_processing("\"gpu_processing\"")) return false;
+        if (opt.tracking_gpu && !set_gpu_processing("\"tracking_gpu_processing\"")) return false;
         if (opt.mode == "mixing" && !set_mode("linear_phase")) return false;
         // spectr::kMix is parameter id 1 (spectr.hpp).
         if (opt.mix >= 0.0f
@@ -535,11 +537,10 @@ struct Host {
         return ok;
     }
 
-    // Mixing's GPU processing choice is session state, set the way a project
-    // reload sets it.
-    bool set_gpu_processing() {
+    // Change the render mode's GPU preference through the host's saved state.
+    bool set_gpu_processing(std::string_view key) {
         const bool ok = edit_state([&](std::string& json) {
-            const auto at = json.find("\"gpu_processing\"");
+            const auto at = json.find(key);
             if (at == std::string::npos) return false;
             const auto value = json.find("false", at);
             const auto end = json.find_first_of(",}", at);
@@ -895,11 +896,12 @@ int latency_check(Options o, int plant) {
                 if (acc > best) { best = acc; measured[ch] = lag; }
             }
         }
-        const bool ok = measured[0] == reported && measured[1] == reported;
+        const bool ok = measured[0] == reported && measured[1] == reported &&
+                        (!o.tracking_gpu || r.latency == 192);
         if (!ok) ++bad;
-        std::printf("latency sr=%.0f block=%u mode=%s gpu=%d mix=%.0f paced=%d: reported %lld samples (%.2f ms), "
+        std::printf("latency sr=%.0f block=%u mode=%s gpu=%d tracking_gpu=%d mix=%.0f paced=%d: reported %lld samples (%.2f ms), "
                     "measured L %lld R %lld  %s\n",
-                    o.sr, o.block, o.mode.c_str(), int(o.gpu), double(mix), int(o.paced), reported,
+                    o.sr, o.block, o.mode.c_str(), int(o.gpu), int(o.tracking_gpu), double(mix), int(o.paced), reported,
                     1000.0 * double(reported) / o.sr, measured[0], measured[1], ok ? "OK" : "MISMATCH");
     }
     std::printf("%s: reported latency %s the measured delay\n", bad ? "FAIL" : "OK",
@@ -991,11 +993,16 @@ int main(int argc, char** argv) {
         else if (a == "--latency-plant") latency_plant = std::atoi(next().c_str());
         else if (a == "--paced") o.paced = true;
         else if (a == "--gpu") o.gpu = true;
+        else if (a == "--tracking-gpu") o.tracking_gpu = true;
         else if (a == "--stream-start-check") check_stream_start = true;
         else if (a == "--length") o.length = next();
         else { std::fprintf(stderr, "unknown argument %s\n", a.c_str()); return 2; }
     }
 
+    if (o.tracking_gpu && (o.gpu || o.mode != "tracking" || !check_latency)) {
+        std::fprintf(stderr, "--tracking-gpu requires Tracking mode and --latency-check\n");
+        return 2;
+    }
     if (check_hold) return hold_check(o);
     if (check_presence) return hold_presence(o);
     if (check_latency) return latency_check(o, latency_plant);
