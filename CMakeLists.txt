@@ -5090,6 +5090,12 @@ if(APPLE AND TARGET ${SPECTR_NATIVE_AU_TARGET})
             --latency-check --mode mixing --sr 44100 --block 128)
     set(_spectr_au_latency_tests Spectr-au-latency-tracking-44k-128
         Spectr-au-latency-mixing-cpu-48k-512 Spectr-au-latency-mixing-cpu-44k-128)
+    if(_spectr_tracking_gpu)
+        add_test(NAME Spectr-au-latency-tracking-gpu-48k-128
+            COMMAND Spectr-au-freeze-probe --bundle "${_spectr_au_bundle}"
+                --latency-check --mode tracking --tracking-gpu --paced --sr 48000 --block 128)
+        list(APPEND _spectr_au_latency_tests Spectr-au-latency-tracking-gpu-48k-128)
+    endif()
     if(SPECTR_EXPERIMENTAL_SHARED_RENDERER)
         add_test(NAME Spectr-au-latency-mixing-gpu-48k-512
             COMMAND Spectr-au-freeze-probe --bundle "${_spectr_au_bundle}"
