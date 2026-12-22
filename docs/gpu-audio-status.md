@@ -91,6 +91,21 @@ step needs both an acoustic reason to exist and realtime evidence: output
 parity, CPU/GPU work time, p99.9 deadline behavior, fallback rate, and the
 effect of simultaneous rendering load.
 
+## Apple Silicon Tracking GPU release requirement
+
+Tracking GPU uses the Dawn shared-I/O convolver. Mixing uses its own
+shared renderer. Validate the two modes independently.
+
+The Apple Silicon release configure requires
+`SPECTR_EXPERIMENTAL_TRACKING_GPU=ON` alongside the Vellum editor.
+Pulp v1.305.1 exports the editor bridge and Dawn shared I/O but ships
+the shared convolver and exact provider proof disabled. The Pulp
+cutover also rejects the old proof in a Vellum-UI build because
+the proof interposes the Dawn proc table owned by Vellum's provider.
+The SDK needs qualification against that provider before Spectr can
+ship both capabilities together. The legacy diagnostic build exercises
+Tracking DSP, including CPU fallback, outside the Vellum editor.
+
 ## GPU processing: a Mixing choice, off by default per instance
 
 GPU processing is a saved, non-automatable session setting that selects
