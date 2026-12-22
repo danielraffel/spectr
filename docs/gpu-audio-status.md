@@ -99,11 +99,11 @@ shared renderer. Validate the two modes independently.
 The Apple Silicon release configure requires
 `SPECTR_EXPERIMENTAL_TRACKING_GPU=ON` alongside the Vellum editor.
 Pulp v1.305.1 exports the editor bridge and Dawn shared I/O but ships
-the shared convolver and exact provider proof disabled. The Pulp
-cutover also rejects the old proof in a Vellum-UI build because
-the proof interposes the Dawn proc table owned by Vellum's provider.
-The SDK needs qualification against that provider before Spectr can
-ship both capabilities together. The legacy diagnostic build exercises
+the shared convolver disabled. Spectr checks for the shared I/O and
+convolver capabilities exported by the pinned SDK. Pulp must qualify
+the convolver with the Vellum provider before exporting it in a release
+SDK. The diagnostic proof interposes the Dawn proc table and cannot
+run inside the Vellum provider. The legacy diagnostic build exercises
 Tracking DSP, including CPU fallback, outside the Vellum editor.
 
 ## GPU processing: a Mixing choice, off by default per instance
