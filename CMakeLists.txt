@@ -506,18 +506,21 @@ option(SPECTR_EXPERIMENTAL_SHARED_RENDERER
        "Enable the shared GPU linear renderer in native Spectr (adds fixed geometry latency)"
        ${_spectr_shared_renderer_default})
 
-option(SPECTR_EXPERIMENTAL_TRACKING_GPU
-       "Offer the minimum-phase Tracking GPU convolver on an exact Apple Silicon SDK" OFF)
-set(_spectr_tracking_gpu FALSE)
-if(SPECTR_EXPERIMENTAL_TRACKING_GPU)
-    if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64" AND PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO
-       AND PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED
-       AND PULP_GPU_AUDIO_EXACT_PROVIDER_PROOF_ENABLED AND TARGET Pulp::gpu-audio)
-        set(_spectr_tracking_gpu TRUE)
-    else()
-        message(STATUS "Tracking GPU unavailable: this SDK lacks the authenticated Apple Silicon shared convolver")
-    endif()
+set(_spectr_tracking_gpu_supported FALSE)
+if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64" AND PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO
+   AND PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED
+   AND PULP_GPU_AUDIO_EXACT_PROVIDER_PROOF_ENABLED AND TARGET Pulp::gpu-audio)
+    set(_spectr_tracking_gpu_supported TRUE)
 endif()
+option(SPECTR_EXPERIMENTAL_TRACKING_GPU
+       "Offer the minimum-phase Tracking GPU convolver on an exact Apple Silicon SDK"
+       ${_spectr_tracking_gpu_supported})
+if(SPECTR_EXPERIMENTAL_TRACKING_GPU AND NOT _spectr_tracking_gpu_supported)
+    message(FATAL_ERROR
+        "SPECTR_EXPERIMENTAL_TRACKING_GPU=ON requires an Apple Silicon Pulp SDK "
+        "with Dawn shared I/O, the shared convolver, and exact provider proof.")
+endif()
+set(_spectr_tracking_gpu ${SPECTR_EXPERIMENTAL_TRACKING_GPU})
 
 option(SPECTR_SHARED_PRODUCT_ACCEPTANCE
        "Build default-off actual-processor shared renderer acceptance diagnostics" OFF)
