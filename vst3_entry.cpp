@@ -7,7 +7,7 @@ PULP_VST3_PLUGIN(
     "Spectr WebView Reference",
     Steinberg::Vst::PlugType::kFx,
     "Pulp",
-    "1.0.0",
+    PULP_PLUGIN_VERSION,
     "",
     spectr::create_spectr
 )
@@ -19,7 +19,7 @@ PULP_VST3_PLUGIN(
     SPECTR_DEV_PLUGIN_NAME,
     Steinberg::Vst::PlugType::kFx,
     "Pulp",
-    "1.0.0",
+    PULP_PLUGIN_VERSION,
     "",
     spectr::create_spectr
 )
@@ -29,7 +29,7 @@ PULP_VST3_PLUGIN(
     "Spectr Native Preview",
     Steinberg::Vst::PlugType::kFx,
     "Pulp",
-    "1.0.0",
+    PULP_PLUGIN_VERSION,
     "",
     spectr::create_spectr
 )
@@ -39,7 +39,7 @@ PULP_VST3_PLUGIN(
     "Spectr",
     Steinberg::Vst::PlugType::kFx,
     "Pulp",
-    "1.0.0",
+    PULP_PLUGIN_VERSION,
     "",
     spectr::create_spectr
 )

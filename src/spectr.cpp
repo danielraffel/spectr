@@ -561,11 +561,11 @@ pulp::signal::SpectralBandLayout Spectr::make_mask_layout_() const noexcept {
 }
 
 bool Spectr::spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) const noexcept {
-    if (!processor_prepared_) return false;
     // make_mask_layout_ reads field_/viewport_/layout_; hold the same lock
     // the writers (UI, sync worker, restore) serialize against.
     std::lock_guard<std::mutex> lock(processing_state_mutex_);
-    // The grid the LIVE renderer designs against, published as a value under
+    if (resolution_sample_rate_ <= 0.0f) return false;
+    // The grid the live renderer designs against, published as a value under
     // this same lock rather than read back through renderer_. Both shipped
     // modes sample the same 8192 grid, so the build-time constant gives the
     // right answer today -- by coincidence, not by construction, and the
@@ -577,7 +577,7 @@ bool Spectr::spectral_resolution_snapshot_(SpectralResolutionSnapshot& out) cons
     // and the range a caller publishes with it are one revision.
     if (!pulp::signal::analyze_spectral_band_resolution(
             make_mask_layout_(), active_design_grid_,
-            static_cast<float>(sample_rate_), out.report))
+            resolution_sample_rate_, out.report))
         return false;
     out.min_hz = viewport_.min_hz;
     out.max_hz = viewport_.max_hz;
@@ -1207,6 +1207,10 @@ bool Spectr::render_through_(MaskRenderer* renderer, MaskRenderer* incoming,
 
 void Spectr::prepare(const pulp::format::PrepareContext& ctx) {
     StartupTraceScope trace{"prepare"};
+    {
+        std::lock_guard<std::mutex> lock(processing_state_mutex_);
+        resolution_sample_rate_ = 0.0f;
+    }
     trace.mark("before_stop_param_sync");
     // Re-prepare may overlap a parameter-sync task launched by the previous
     // process cycle. Join it before rebuilding the renderer: the worker can
@@ -1386,6 +1390,10 @@ void Spectr::prepare(const pulp::format::PrepareContext& ctx) {
     suppress_legacy_lane_commands_ = false;
     processor_prepared_ = renderer_ != nullptr;
     configure_bridge_(ctx.output_channels);
+    {
+        std::lock_guard<std::mutex> lock(processing_state_mutex_);
+        resolution_sample_rate_ = processor_prepared_ ? static_cast<float>(ctx.sample_rate) : 0.0f;
+    }
 }
 
 // ── Freeze Length ────────────────────────────────────────────────────────
@@ -1733,6 +1741,10 @@ void Spectr::configure_bridge_(int num_channels) {
 }
 
 void Spectr::release() {
+    {
+        std::lock_guard<std::mutex> lock(processing_state_mutex_);
+        resolution_sample_rate_ = 0.0f;
+    }
     // Join the sync worker BEFORE touching the mask processor: an in-flight
     // apply publishes into it.
     stop_param_sync_lane_();

@@ -851,6 +851,19 @@ bool Spectr::perform_command(spectr::editor_view::CommandID id) {
     }
 }
 
+#if defined(SPECTR_EMBED_BYTECODE)
+// Defined in native_editor_bytecode.cpp. Only the shipping core defines
+// SPECTR_EMBED_BYTECODE and builds that file; targets that compile these
+// sources directly link no blobs.
+void register_embedded_editor_bytecode();
+namespace {
+[[maybe_unused]] const bool g_embedded_bytecode_registered = [] {
+    register_embedded_editor_bytecode();
+    return true;
+}();
+}  // namespace
+#endif
+
 #if defined(SPECTR_NATIVE_EDITOR)
 pulp::format::Processor::EditorPrewarm Spectr::editor_prewarm() const {
     // Views of the embedded package, the same bytes write_embedded_package()
@@ -4227,6 +4240,20 @@ RootView::~RootView() {
 
 pulp::format::ViewSize RootView::editor_view_size() const {
     return processor_.view_size();
+}
+
+bool RootView::editor_defers_presentation() const {
+    // The Vellum editor session does not use Pulp's legacy ViewBridge.
+    // Keep the same host override and first-frame test control.
+    const char* order = std::getenv("PULP_EDITOR_OPEN");
+    return !order || std::string_view(order) != "view-first";
+}
+
+bool RootView::editor_content_ready() const {
+    const auto& session = processor_.native_scripted_ui_;
+    return processor_.native_editor_root_ == this && session &&
+           processor_.native_document_load_reported_ && session->bridge() &&
+           !session->document_load_pending() && !processor_.native_session_failed_;
 }
 
 void RootView::editor_opened() {

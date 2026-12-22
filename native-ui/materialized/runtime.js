@@ -11643,10 +11643,22 @@ function restoreMaterializedLayout(node, bridge) {
     return { ok: true, payload: { ok: true } };
   };
 
-  const emit = (type, payload, id = '') => {
-    if (type === 'analyzer_frame' && !acceptAnalyzerFrame(payload)) return;
-    const message = { type, payload, id };
-    const callbacks = listeners.get(type);
+  let latestResolution = null;
+  let latestResolutionKey = '';
+  let resolutionPublication = 0;
+  const resolutionFields = ['represented_bands', 'active_bands', 'fully_represented',
+    'fft_size', 'sample_rate', 'min_hz', 'max_hz'];
+  const emit = (eventName, payload, id = '') => {
+    if (eventName === 'analyzer_frame' && !acceptAnalyzerFrame(payload)) return;
+    const message = { type: eventName, payload, id };
+    if (eventName === 'spectral_resolution') {
+      resolutionPublication += 1;
+      const key = JSON.stringify(resolutionFields.map(field => payload?.[field]));
+      if (key === latestResolutionKey) return;
+      latestResolutionKey = key;
+      latestResolution = message;
+    }
+    const callbacks = listeners.get(eventName);
     if (!callbacks) return;
     // One native message is one batch: every listener's state updates commit
     // once when the fan-out returns. Outside a batch the LegacyRoot commits
@@ -11739,6 +11751,22 @@ function restoreMaterializedLayout(node, bridge) {
     return payload;
   };
 
+  const readResolution = (payload, id, defer) => {
+    const observed = resolutionPublication;
+    return dispatch('spectral_resolution_request', payload, id).then(result => {
+      if (result.ok && !result.payload?.pending) {
+        const publish = () => {
+          // A native tick may publish a newer snapshot while this read is queued.
+          if (resolutionPublication === observed)
+            emit('spectral_resolution', result.payload, 'spectr-spectral-resolution');
+        };
+        if (defer) requestAnimationFrame(publish);
+        else publish();
+      }
+      return result;
+    });
+  };
+
   const postMessage = (type, payload = {}, id = '') => {
     if (type === 'editor_ready' && unreconciledInitialState !== null) {
       // The mount's own request, after a first render that already showed
@@ -11748,14 +11776,9 @@ function restoreMaterializedLayout(node, bridge) {
       const fresh = readNow('processing_state_get');
       if (fresh && JSON.stringify(fresh) !== shown)
         emit('processing_state_hydrate', fresh, 'spectr-processing-state-hydrate');
-      return dispatch('spectral_resolution_request', {}, 'spectr-native-resolution')
+      return readResolution({}, 'spectr-native-resolution', true)
         .then(result => {
           if (!result.ok) throw new Error(result.payload?.error || 'resolution unavailable');
-          // Pending: the processor is not prepared yet; the native tick
-          // publishes the resolution once it is.
-          if (!result.payload?.pending)
-            requestAnimationFrame(() => emit(
-              'spectral_resolution', result.payload, 'spectr-spectral-resolution'));
           return { ok: true, payload: { ok: true } };
         });
     }
@@ -11767,23 +11790,14 @@ function restoreMaterializedLayout(node, bridge) {
             'processing_state_hydrate', result.payload,
             'spectr-processing-state-hydrate'));
         }),
-        dispatch('spectral_resolution_request', {}, 'spectr-native-resolution').then(result => {
+        readResolution({}, 'spectr-native-resolution', true).then(result => {
           if (!result.ok) throw new Error(result.payload?.error || 'resolution unavailable');
-          if (!result.payload?.pending)
-            requestAnimationFrame(() => emit(
-              'spectral_resolution', result.payload,
-              'spectr-spectral-resolution'));
         }),
       ]);
       return ready.then(() => ({ ok: true, payload: { ok: true } }));
     }
-    if (type === 'spectral_resolution_request') {
-      return dispatch(type, payload, id).then(result => {
-        if (result.ok && !result.payload?.pending)
-          emit('spectral_resolution', result.payload, 'spectr-spectral-resolution');
-        return result;
-      });
-    }
+    if (type === 'spectral_resolution_request')
+      return readResolution(payload, id, false);
     if (['processing_state_set', 'undo_gesture_end'].includes(type)) {
       return dispatch(type, payload, id).then(result => {
         // A gesture may finish before its final React publication. Replaying
@@ -11802,11 +11816,19 @@ function restoreMaterializedLayout(node, bridge) {
   };
 
   const pulp = {
-    on(type, callback) {
+    on(eventName, callback) {
       if (typeof callback !== 'function') return () => {};
-      let callbacks = listeners.get(type);
-      if (!callbacks) listeners.set(type, callbacks = new Set());
+      let callbacks = listeners.get(eventName);
+      if (!callbacks) listeners.set(eventName, callbacks = new Set());
+      const isNew = !callbacks.has(callback);
       callbacks.add(callback);
+      if (isNew && eventName === 'spectral_resolution' && latestResolution) {
+        const snapshot = latestResolution;
+        // An intervening publication already delivered the newer value.
+        Promise.resolve().then(() => {
+          if (callbacks.has(callback) && latestResolution === snapshot) callback(snapshot);
+        });
+      }
       return () => callbacks.delete(callback);
     },
     postMessage,

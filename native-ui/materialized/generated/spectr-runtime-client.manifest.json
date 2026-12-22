@@ -5,8 +5,8 @@
   "sources": {
     "services": {
       "path": "native-ui/materialized/spectr-native-services.js",
-      "sha256": "29bd12bf278805f2398304fe4948d371000c9edc8788f0449b82e94de3beaccc",
-      "bytes": 23530
+      "sha256": "2bb03440da92045531f40812cb2be8f9c355efd11c12d4b3f50652eabfb3d2ca",
+      "bytes": 24385
     },
     "bridges": [
       {
@@ -16,8 +16,8 @@
       },
       {
         "path": "src/ui/native_editor.cpp",
-        "sha256": "263f41b9d8bc1209b1b0dc093e54d3ca3747bd54c5ab28dd02d760fa90b2bd7b",
-        "bytes": 232468
+        "sha256": "69305997d0aeb603b08f0e0b276bb39f420feddd98e166fc3b5582f0b5a3c08f",
+        "bytes": 233535
       }
     ]
   },
@@ -425,9 +425,7 @@
       "undo",
       "undo_gesture_end"
     ],
-    "optional": [
-      "analyzer_frame"
-    ],
+    "optional": [],
     "adapter_only": [
       "editor_ready"
     ]
