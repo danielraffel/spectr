@@ -5537,7 +5537,7 @@ if(APPLE AND _spectr_tracking_gpu AND TARGET ${SPECTR_NATIVE_CLAP_TARGET})
         test/test_tracking_gpu_clap.cpp)
     target_include_directories(Spectr-tracking-gpu-clap-host PRIVATE
         "${PULP_CLAP_INCLUDE_DIR}")
-    target_link_libraries(Spectr-tracking-gpu-clap-host PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(Spectr-tracking-gpu-clap-host PRIVATE ZLIB::ZLIB ${CMAKE_DL_LIBS})
 endif()
 
 if(SPECTR_SHARED_NATIVE_HOST_PROBE)

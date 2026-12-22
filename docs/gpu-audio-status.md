@@ -116,10 +116,12 @@ and 202 of 512 at 64 frames. It used aligned CPU fallback during mask
 replacement and transport seeks, then resumed GPU delivery. The largest
 audio residual in this run was below 9 × 10⁻⁸ in sample amplitude.
 
-The standalone and AU also built with test seams disabled. The results
-above are from the processor test harness. The release SDK still needs
-to export the shared convolver, followed by verification in the signed
-standalone and hosted AU.
+The standalone, AU, and CLAP also built with test seams disabled.
+The CLAP host restored GPU Tracking from session state, reported 64
+samples in CPU mode and 192 samples in GPU mode, and measured a
+latency-aligned peak difference of 1.79 × 10⁻⁷ in sample amplitude.
+The release SDK still needs to export the shared convolver, followed
+by verification in the signed standalone and hosted AU.
 
 ## GPU processing: a Mixing choice, off by default per instance
 
