@@ -156,6 +156,30 @@ jobs:
         shell: bash
         run: python3 tools/test_materialized_source_provenance.py
 
+      # `.shipyard/config.toml` declares the two machine-patched runtime artifacts
+      # generated, so reviewers read the patch scripts instead of a 1 MB minified
+      # line. That exemption is only as good as THIS step: it must run in every
+      # non-docs run, against the pull request base, and prove each artifact is the
+      # exact replay of the change's own patch scripts. Do not rename it or weaken
+      # it without changing the declaration; test_product_acceptance_contract.py
+      # asserts the two stay in step.
+      - name: Gate - materialized artifact replay proof
+        if: steps.scope.outputs.docs_only != 'true'
+        shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 tools/ci/test_verify_materialized_replay.py
+          if [[ -n "${PR_BASE_SHA:-}" ]]; then
+            base="$PR_BASE_SHA"
+            git fetch --no-tags --depth=1 origin "$base"
+          else
+            git fetch --no-tags --depth=1 origin main
+            base="$(git rev-parse FETCH_HEAD)"
+          fi
+          python3 tools/ci/verify_materialized_replay.py --base "$base"
+
       - name: Gate - materialized header chip layout
         if: steps.scope.outputs.docs_only != 'true'
         run: python3 tools/test_patch_materialized_header_chip_slot.py
