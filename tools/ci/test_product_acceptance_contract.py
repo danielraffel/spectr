@@ -327,13 +327,14 @@ pin = json.loads((ROOT / "tools/ci/pulp-sdk-release.json").read_text())
 cmake = (ROOT / "CMakeLists.txt").read_text()
 package = (ROOT / "package.sh").read_text()
 
-def generated_path_declaration_is_live():
-    """Every declared generated path names a required check and a step that exists, runs
-    on every non-docs run, and invokes the replay verifier; its proof inputs exist."""
-    declared = config.get("review", {}).get("generated_paths", [])
-    required = set(config.get("governance", {}).get("required_status_checks", []))
+def generated_path_declaration_is_live(config_value=None, workflow_text=None):
+    """Validate declarations when present, while allowing the gate to land first."""
+    review = config if config_value is None else config_value
+    current_workflow = workflow if workflow_text is None else workflow_text
+    declared = review.get("review", {}).get("generated_paths", [])
+    required = set(review.get("governance", {}).get("required_status_checks", []))
     if not declared:
-        return False
+        return True
     for item in declared:
         if set(item) != {"path", "proof_check", "proof_step", "proof_inputs"}:
             return False
@@ -342,7 +343,7 @@ def generated_path_declaration_is_live():
         if not item["proof_inputs"] or not all((ROOT / rel).is_file() for rel in item["proof_inputs"]):
             return False
         match = re.search(r"(?m)^      - name: " + re.escape(item["proof_step"]) + r"\s*$\n((?:        .*\n|\n)*)",
-                          workflow)
+                          current_workflow)
         if not match or "if: steps.scope.outputs.docs_only != 'true'" not in match.group(1):
             return False
         if "tools/ci/verify_materialized_replay.py" not in match.group(1):
@@ -350,9 +351,28 @@ def generated_path_declaration_is_live():
     return True
 
 
+def replay_declaration_fixture():
+    item = {
+        "path": "native-ui/materialized/runtime.js",
+        "proof_check": "Spectr M5 product-acceptance gate",
+        "proof_step": "Gate - materialized artifact replay proof",
+        "proof_inputs": ["tools/ci/verify_materialized_replay.py"],
+    }
+    fixture = {"review": {"generated_paths": [item]},
+               "governance": {"required_status_checks": [item["proof_check"]]}}
+    return fixture, item
+
+
 checks = {
     "exact name": "name: Spectr M5 Product Acceptance" in workflow,
-    "generated-path declarations stay tied to a live replay proof step": generated_path_declaration_is_live(),
+    "no generated-path declarations are valid before the data half lands":
+        generated_path_declaration_is_live(),
+    "a generated-path declaration with the replay step is valid":
+        generated_path_declaration_is_live(replay_declaration_fixture()[0]),
+    "a generated-path declaration without the replay step is rejected":
+        not generated_path_declaration_is_live(
+            replay_declaration_fixture()[0],
+            workflow.replace("Gate - materialized artifact replay proof", "Gate - missing replay proof")),
     # The gate runs on demand and on a PR into main -- and on nothing else. A
     # push or schedule trigger would put an unattended 120-minute build on a
     # SHARED self-hosted Mac with no PR to bound it, which is what "manual

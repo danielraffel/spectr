@@ -77,22 +77,3 @@ reviewer_stamp_sessions = ["fleet-pass-reviewer-*"]
 # fleet App's approvals only for repositories in its REVIEW_REQUIRED_REPOS
 # list; setting the key here instead would admit only the logins in
 # `reviewer_identities` and refuse every App approval.
-
-# The two machine-patched runtime artifacts are minified onto one line and cannot
-# be reviewed as text; each change is made by a tools/patch_materialized_*.py
-# script that IS reviewable. Review packets therefore carry metadata for these
-# files and the scripts in full, which is sound only because the named step
-# replays the change's own scripts onto the base artifacts and requires a
-# byte-identical result. `proof_inputs` are the files that step runs or reads
-# (editing one voids the exemption for that pull request).
-[[review.generated_paths]]
-path = "native-ui/materialized/materialized-document.runtime.json"
-proof_check = "Spectr M5 product-acceptance gate"
-proof_step = "Gate - materialized artifact replay proof"
-proof_inputs = ["tools/ci/verify_materialized_replay.py", "tools/ci/test_verify_materialized_replay.py"]
-
-[[review.generated_paths]]
-path = "native-ui/materialized/runtime.js"
-proof_check = "Spectr M5 product-acceptance gate"
-proof_step = "Gate - materialized artifact replay proof"
-proof_inputs = ["tools/ci/verify_materialized_replay.py", "tools/ci/test_verify_materialized_replay.py"]
