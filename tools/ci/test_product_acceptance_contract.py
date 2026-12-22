@@ -612,6 +612,9 @@ checks = {
     "features: a non-object is rejected": bool(feature_mismatches(None)),
     "release requires the Vellum editor": "--require-vellum-editor" in workflow_step(
         release_workflow, "Configure the exact Release build"),
+    "Apple Silicon release explicitly enables Tracking GPU":
+        "-DSPECTR_EXPERIMENTAL_TRACKING_GPU=ON" in workflow_step(
+            release_workflow, "Configure the exact Release build"),
     "native acceptance build keeps the native editor host": (
         "-DSPECTR_VELLUM_EDITOR_PACKAGE=OFF" in workflow
         and "-B \"$SPECTR_BUILD_DIR\"" in workflow),
