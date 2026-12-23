@@ -137,6 +137,17 @@ def read_sdk_pin(path):
     return pin
 
 
+def tracking_gpu_provenance_is_safe(provenance):
+    """Return false for every missing or disabled Tracking GPU capability."""
+    gpu_audio = provenance.get("gpu_audio") if isinstance(provenance, dict) else None
+    capabilities = gpu_audio.get("capabilities") if isinstance(gpu_audio, dict) else None
+    return (isinstance(capabilities, dict)
+            and capabilities.get("shared_convolver") is True
+            and capabilities.get("shared_provider") is True
+            and capabilities.get("exact_provider_proof") is False
+            and provenance.get("ui_from_vellum") is True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", type=Path)
@@ -194,6 +205,8 @@ def main():
     if mismatches: fail(f"unsafe provenance contract: {mismatches}")
     unsafe = feature_mismatches(provenance.get("features"))
     if unsafe: fail("unsafe provenance features: " + "; ".join(unsafe))
+    if not tracking_gpu_provenance_is_safe(provenance):
+        fail("SDK provenance lacks safe Vellum-owned Tracking GPU capabilities")
     if (args.sdk_root / "sdk_build_type.txt").read_text().strip() != "Release": fail("SDK marker is not Release")
     if (args.sdk_root / "version.txt").read_text().strip() != version: fail("SDK version marker mismatch")
 

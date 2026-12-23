@@ -114,9 +114,8 @@ the built plugin selects Tracking GPU and reports/measures 192 samples.
 
 ### Local Vellum provider verification
 
-The candidate SDK from [Pulp PR 14002](https://github.com/Generous-Corp/pulp/pull/14002)
-configured Spectr with the Vellum editor and Tracking GPU enabled. All
-four Tracking GPU CTests passed on Apple Silicon. The paced test
+The pinned Pulp v1.305.2 SDK configured Spectr with the Vellum editor and
+Tracking GPU enabled. All four Tracking GPU CTests passed on Apple Silicon. The paced test
 selected GPU output for 255 of 256 quanta at 128-frame host callbacks
 and 202 of 512 at 64 frames. It used aligned CPU fallback during mask
 replacement and transport seeks, then resumed GPU delivery. The largest
