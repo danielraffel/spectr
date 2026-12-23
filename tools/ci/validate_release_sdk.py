@@ -206,7 +206,10 @@ def main():
     unsafe = feature_mismatches(provenance.get("features"))
     if unsafe: fail("unsafe provenance features: " + "; ".join(unsafe))
     if not tracking_gpu_provenance_is_safe(provenance):
-        fail("SDK provenance lacks safe Vellum-owned Tracking GPU capabilities")
+        gpu_audio = provenance.get("gpu_audio") if isinstance(provenance, dict) else None
+        capabilities = gpu_audio.get("capabilities") if isinstance(gpu_audio, dict) else None
+        fail("SDK provenance lacks safe Vellum-owned Tracking GPU capabilities: "
+             f"capabilities={capabilities!r}, ui_from_vellum={provenance.get('ui_from_vellum')!r}")
     if (args.sdk_root / "sdk_build_type.txt").read_text().strip() != "Release": fail("SDK marker is not Release")
     if (args.sdk_root / "version.txt").read_text().strip() != version: fail("SDK version marker mismatch")
 
