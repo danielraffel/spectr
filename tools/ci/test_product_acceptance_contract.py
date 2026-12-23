@@ -615,6 +615,9 @@ checks = {
     "Apple Silicon release explicitly enables Tracking GPU":
         "-DSPECTR_EXPERIMENTAL_TRACKING_GPU=ON" in workflow_step(
             release_workflow, "Configure the exact Release build"),
+    "Tracking GPU requires Vellum-owned provider provenance": all(term in cmake for term in (
+        "PULP_SDK_UI_FROM_VELLUM", "PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO",
+        "PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED", "TARGET Pulp::gpu-audio")),
     "native acceptance build keeps the native editor host": (
         "-DSPECTR_VELLUM_EDITOR_PACKAGE=OFF" in workflow
         and "-B \"$SPECTR_BUILD_DIR\"" in workflow),

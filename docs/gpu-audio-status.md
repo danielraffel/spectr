@@ -95,13 +95,23 @@ shared renderer. Validate the two modes independently.
 
 The Apple Silicon release configure requires
 `SPECTR_EXPERIMENTAL_TRACKING_GPU=ON` alongside the Vellum editor.
-Pulp v1.305.1 exports the editor bridge and Dawn shared I/O but ships
+Pulp v1.305.2 exports the Vellum-owned editor bridge and Dawn shared I/O and ships
 the shared convolver disabled. Spectr checks for the shared I/O and
 convolver capabilities exported by the pinned SDK. Pulp must qualify
 the convolver with the Vellum provider before exporting it in a release
 SDK. The diagnostic proof interposes the Dawn proc table and cannot
 run inside the Vellum provider. The legacy diagnostic build exercises
 Tracking DSP, including CPU fallback, outside the Vellum editor.
+
+The release gate requires this replacement provenance rule directly in the
+consumer configuration. Tracking GPU is enabled only when the SDK is
+darwin-arm64, serves its editor from Vellum, exports the Dawn shared-I/O
+provider and shared convolver, and supplies the `Pulp::gpu-audio` target.
+The v1.305.2 provenance record reports `shared_convolver: true`,
+`shared_provider: true`, and `exact_provider_proof: false`. The
+Vellum-owned UI requirement and exported provider capability replace the
+retired exact-provider flag. The hosted AU latency test below proves that
+the built plugin selects Tracking GPU and reports/measures 192 samples.
 
 ### Local Vellum provider verification
 

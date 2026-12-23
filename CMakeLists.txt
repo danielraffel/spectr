@@ -507,8 +507,9 @@ option(SPECTR_EXPERIMENTAL_SHARED_RENDERER
        ${_spectr_shared_renderer_default})
 
 set(_spectr_tracking_gpu_supported FALSE)
-if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64" AND PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO
-   AND PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED AND TARGET Pulp::gpu-audio)
+if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64" AND PULP_SDK_UI_FROM_VELLUM
+   AND PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO AND PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED
+   AND TARGET Pulp::gpu-audio)
     set(_spectr_tracking_gpu_supported TRUE)
 endif()
 option(SPECTR_EXPERIMENTAL_TRACKING_GPU
@@ -517,7 +518,7 @@ option(SPECTR_EXPERIMENTAL_TRACKING_GPU
 if(SPECTR_EXPERIMENTAL_TRACKING_GPU AND NOT _spectr_tracking_gpu_supported)
     message(FATAL_ERROR
         "SPECTR_EXPERIMENTAL_TRACKING_GPU=ON requires an Apple Silicon Pulp SDK "
-        "with Dawn shared I/O and the shared convolver.")
+        "with Vellum-owned UI, Dawn shared I/O and the shared convolver.")
 endif()
 set(_spectr_tracking_gpu ${SPECTR_EXPERIMENTAL_TRACKING_GPU})
 
