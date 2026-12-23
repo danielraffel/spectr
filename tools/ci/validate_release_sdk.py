@@ -205,7 +205,7 @@ def main():
     if mismatches: fail(f"unsafe provenance contract: {mismatches}")
     unsafe = feature_mismatches(provenance.get("features"))
     if unsafe: fail("unsafe provenance features: " + "; ".join(unsafe))
-    if not tracking_gpu_provenance_is_safe(provenance):
+    if args.require_vellum_editor and not tracking_gpu_provenance_is_safe(provenance):
         gpu_audio = provenance.get("gpu_audio") if isinstance(provenance, dict) else None
         capabilities = gpu_audio.get("capabilities") if isinstance(gpu_audio, dict) else None
         fail("SDK provenance lacks safe Vellum-owned Tracking GPU capabilities: "
@@ -215,12 +215,12 @@ def main():
 
     config_path = args.sdk_root / "lib/cmake/Pulp/PulpConfig.cmake"
     config = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
-    if config is None or not all(term in config for term in (
+    if args.require_vellum_editor and (config is None or not all(term in config for term in (
             'set(PULP_SDK_UI_FROM_VELLUM "ON")',
             'set(PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO',
             '"TRUE"',
             'set(PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED',
-            '"ON"')):
+            '"ON"'))):
         fail("SDK config lacks the Vellum UI, shared provider, or shared convolver capability")
     ui_from_vellum, unknown = ui_mode_problems(config, provenance)
     if unknown: fail("unknown SDK UI mode: " + "; ".join(unknown))

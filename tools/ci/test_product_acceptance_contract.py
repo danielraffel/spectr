@@ -153,6 +153,13 @@ def tracking_gpu_provenance_cases():
     return all(cases)
 
 
+def legacy_sdk_validation_call_shape_is_allowed():
+    validator = (ROOT / "tools/ci/validate_release_sdk.py").read_text()
+    return ("if args.require_vellum_editor and not tracking_gpu_provenance_is_safe(provenance):" in validator
+            and "if args.require_vellum_editor and (config is None" in validator
+            and "--require-vellum-editor" in release_workflow)
+
+
 def release_source_selection_cases():
     script = workflow_step(release_workflow, "Select the exact tagged product source")
     with tempfile.TemporaryDirectory() as directory:
@@ -575,6 +582,7 @@ checks = {
     "release SHA": bool(re.fullmatch(r"[0-9a-f]{40}", pin["source_git_sha"])),
     "SDK pin reader accepts configured pins and rejects malformed fields": sdk_pin_cases(),
     "Tracking GPU provenance rejects disabled capability fixtures": tracking_gpu_provenance_cases(),
+    "Legacy SDK validation remains allowed without Vellum provenance": legacy_sdk_validation_call_shape_is_allowed(),
     "asset digest": bool(re.fullmatch(r"[0-9a-f]{64}", pin["asset_sha256"])),
     "release recipe ref and commit come from the validated SDK pin": all(
         term in workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
