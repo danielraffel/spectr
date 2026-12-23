@@ -407,6 +407,7 @@ jobs:
             -DPulp_DIR="$PULP_SDK_ROOT/lib/cmake/Pulp" \
             -DSPECTR_EXPECTED_PULP_SDK_SHA="$PULP_SDK_SHA" \
             -DSPECTR_EXPECTED_PRODUCT_GIT_SHA="$SPECTR_RELEASE_SOURCE_SHA" \
+            -DSPECTR_EXPERIMENTAL_TRACKING_GPU=ON \
             -DSPECTR_VELLUM_EDITOR_PACKAGE=ON
           python3 "$RELEASE_TOOLS/ci/validate_release_sdk.py" \
             --sdk-root "$PULP_SDK_ROOT" --build-dir build \

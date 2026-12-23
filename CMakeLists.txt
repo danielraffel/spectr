@@ -506,18 +506,21 @@ option(SPECTR_EXPERIMENTAL_SHARED_RENDERER
        "Enable the shared GPU linear renderer in native Spectr (adds fixed geometry latency)"
        ${_spectr_shared_renderer_default})
 
-option(SPECTR_EXPERIMENTAL_TRACKING_GPU
-       "Offer the minimum-phase Tracking GPU convolver on an exact Apple Silicon SDK" OFF)
-set(_spectr_tracking_gpu FALSE)
-if(SPECTR_EXPERIMENTAL_TRACKING_GPU)
-    if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64" AND PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO
-       AND PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED
-       AND PULP_GPU_AUDIO_EXACT_PROVIDER_PROOF_ENABLED AND TARGET Pulp::gpu-audio)
-        set(_spectr_tracking_gpu TRUE)
-    else()
-        message(STATUS "Tracking GPU unavailable: this SDK lacks the authenticated Apple Silicon shared convolver")
-    endif()
+set(_spectr_tracking_gpu_supported FALSE)
+if(APPLE AND PULP_SDK_PLATFORM STREQUAL "darwin-arm64" AND PULP_SDK_UI_FROM_VELLUM
+   AND PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO AND PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED
+   AND TARGET Pulp::gpu-audio)
+    set(_spectr_tracking_gpu_supported TRUE)
 endif()
+option(SPECTR_EXPERIMENTAL_TRACKING_GPU
+       "Offer the minimum-phase Tracking GPU convolver on Apple Silicon"
+       ${_spectr_tracking_gpu_supported})
+if(SPECTR_EXPERIMENTAL_TRACKING_GPU AND NOT _spectr_tracking_gpu_supported)
+    message(FATAL_ERROR
+        "SPECTR_EXPERIMENTAL_TRACKING_GPU=ON requires an Apple Silicon Pulp SDK "
+        "with Vellum-owned UI, Dawn shared I/O and the shared convolver.")
+endif()
+set(_spectr_tracking_gpu ${SPECTR_EXPERIMENTAL_TRACKING_GPU})
 
 option(SPECTR_SHARED_PRODUCT_ACCEPTANCE
        "Build default-off actual-processor shared renderer acceptance diagnostics" OFF)
@@ -5088,6 +5091,12 @@ if(APPLE AND TARGET ${SPECTR_NATIVE_AU_TARGET})
             --latency-check --mode mixing --sr 44100 --block 128)
     set(_spectr_au_latency_tests Spectr-au-latency-tracking-44k-128
         Spectr-au-latency-mixing-cpu-48k-512 Spectr-au-latency-mixing-cpu-44k-128)
+    if(_spectr_tracking_gpu)
+        add_test(NAME Spectr-au-latency-tracking-gpu-48k-128
+            COMMAND Spectr-au-freeze-probe --bundle "${_spectr_au_bundle}"
+                --latency-check --mode tracking --tracking-gpu --paced --sr 48000 --block 128)
+        list(APPEND _spectr_au_latency_tests Spectr-au-latency-tracking-gpu-48k-128)
+    endif()
     if(SPECTR_EXPERIMENTAL_SHARED_RENDERER)
         add_test(NAME Spectr-au-latency-mixing-gpu-48k-512
             COMMAND Spectr-au-freeze-probe --bundle "${_spectr_au_bundle}"
@@ -5535,7 +5544,7 @@ if(APPLE AND _spectr_tracking_gpu AND TARGET ${SPECTR_NATIVE_CLAP_TARGET})
         test/test_tracking_gpu_clap.cpp)
     target_include_directories(Spectr-tracking-gpu-clap-host PRIVATE
         "${PULP_CLAP_INCLUDE_DIR}")
-    target_link_libraries(Spectr-tracking-gpu-clap-host PRIVATE ${CMAKE_DL_LIBS})
+    target_link_libraries(Spectr-tracking-gpu-clap-host PRIVATE ZLIB::ZLIB ${CMAKE_DL_LIBS})
 endif()
 
 if(SPECTR_SHARED_NATIVE_HOST_PROBE)

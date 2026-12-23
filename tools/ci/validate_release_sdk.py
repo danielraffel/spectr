@@ -137,6 +137,17 @@ def read_sdk_pin(path):
     return pin
 
 
+def tracking_gpu_provenance_is_safe(provenance):
+    """Return false for every missing or disabled Tracking GPU capability."""
+    gpu_audio = provenance.get("gpu_audio") if isinstance(provenance, dict) else None
+    capabilities = gpu_audio.get("capabilities") if isinstance(gpu_audio, dict) else None
+    return (isinstance(capabilities, dict)
+            and capabilities.get("shared_convolver") is True
+            and capabilities.get("shared_provider") is True
+            and capabilities.get("exact_provider_proof") is False
+            and provenance.get("ui_from_vellum") is True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", type=Path)
@@ -194,11 +205,23 @@ def main():
     if mismatches: fail(f"unsafe provenance contract: {mismatches}")
     unsafe = feature_mismatches(provenance.get("features"))
     if unsafe: fail("unsafe provenance features: " + "; ".join(unsafe))
+    if args.require_vellum_editor and not tracking_gpu_provenance_is_safe(provenance):
+        gpu_audio = provenance.get("gpu_audio") if isinstance(provenance, dict) else None
+        capabilities = gpu_audio.get("capabilities") if isinstance(gpu_audio, dict) else None
+        fail("SDK provenance lacks safe Vellum-owned Tracking GPU capabilities: "
+             f"capabilities={capabilities!r}, ui_from_vellum={provenance.get('ui_from_vellum')!r}")
     if (args.sdk_root / "sdk_build_type.txt").read_text().strip() != "Release": fail("SDK marker is not Release")
     if (args.sdk_root / "version.txt").read_text().strip() != version: fail("SDK version marker mismatch")
 
     config_path = args.sdk_root / "lib/cmake/Pulp/PulpConfig.cmake"
     config = config_path.read_text(encoding="utf-8") if config_path.is_file() else None
+    if args.require_vellum_editor and (config is None or not all(term in config for term in (
+            'set(PULP_SDK_UI_FROM_VELLUM "ON")',
+            'set(PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO',
+            '"TRUE"',
+            'set(PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED',
+            '"ON"'))):
+        fail("SDK config lacks the Vellum UI, shared provider, or shared convolver capability")
     ui_from_vellum, unknown = ui_mode_problems(config, provenance)
     if unknown: fail("unknown SDK UI mode: " + "; ".join(unknown))
     targets = (args.sdk_root / "lib/cmake/Pulp/PulpTargets.cmake").read_text()

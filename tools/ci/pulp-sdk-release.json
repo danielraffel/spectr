@@ -1,7 +1,7 @@
 {
   "asset": "pulp-sdk-darwin-arm64.tar.gz",
-  "asset_sha256": "fbc2cbd665234e74da0cd90ad96abcf3e8fd6d29233735ef8c81740c2467addd",
+  "asset_sha256": "1bf0a6b23c188df22a4aed31eca8552a0d505dfc5bf035f41ee9b8746cba0755",
   "platform": "darwin-arm64",
-  "release_tag": "v1.301.0",
-  "source_git_sha": "3d2ff2dfc26b357310055b5995026532fd79252e"
+  "release_tag": "v1.305.2",
+  "source_git_sha": "44560d37a3daf464e599e55db3cec809577a2824"
 }

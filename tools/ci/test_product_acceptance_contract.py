@@ -4,7 +4,8 @@ from functools import lru_cache
 from pathlib import Path
 import json, os, re, shlex, subprocess, sys, tempfile, tomllib
 from validate_release_sdk import (cmake_bool, feature_mismatches, missing_targets,
-                                  ui_mode_problems, vellum_editor_problems)
+                                  tracking_gpu_provenance_is_safe, ui_mode_problems,
+                                  vellum_editor_problems)
 from cmake_parse_check import scan as cmake_scan, PLANTS as CMAKE_PLANTS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +135,29 @@ def sdk_pin_cases():
             if result.returncode == 0 or result.stdout or f"invalid SDK pin field: {field}" not in result.stderr:
                 return False
     return True
+
+
+def tracking_gpu_provenance_cases():
+    good = {"gpu_audio": {"capabilities": {"shared_convolver": True,
+                                             "shared_provider": True,
+                                             "exact_provider_proof": False}},
+            "ui_from_vellum": True}
+    cases = [tracking_gpu_provenance_is_safe(good)]
+    for key in ("shared_convolver", "shared_provider"):
+        bad = json.loads(json.dumps(good))
+        bad["gpu_audio"]["capabilities"][key] = False
+        cases.append(not tracking_gpu_provenance_is_safe(bad))
+    bad = json.loads(json.dumps(good))
+    bad["ui_from_vellum"] = False
+    cases.append(not tracking_gpu_provenance_is_safe(bad))
+    return all(cases)
+
+
+def legacy_sdk_validation_call_shape_is_allowed():
+    validator = (ROOT / "tools/ci/validate_release_sdk.py").read_text()
+    return ("if args.require_vellum_editor and not tracking_gpu_provenance_is_safe(provenance):" in validator
+            and "if args.require_vellum_editor and (config is None" in validator
+            and "--require-vellum-editor" in release_workflow)
 
 
 def release_source_selection_cases():
@@ -557,6 +581,8 @@ checks = {
     "no warm path": "$HOME/Code/pulp-sdk" not in config_text and "-B build" not in config_text,
     "release SHA": bool(re.fullmatch(r"[0-9a-f]{40}", pin["source_git_sha"])),
     "SDK pin reader accepts configured pins and rejects malformed fields": sdk_pin_cases(),
+    "Tracking GPU provenance rejects disabled capability fixtures": tracking_gpu_provenance_cases(),
+    "Legacy SDK validation remains allowed without Vellum provenance": legacy_sdk_validation_call_shape_is_allowed(),
     "asset digest": bool(re.fullmatch(r"[0-9a-f]{64}", pin["asset_sha256"])),
     "release recipe ref and commit come from the validated SDK pin": all(
         term in workflow_step(release_workflow, "Check out the pinned Pulp installer recipe")
@@ -612,6 +638,12 @@ checks = {
     "features: a non-object is rejected": bool(feature_mismatches(None)),
     "release requires the Vellum editor": "--require-vellum-editor" in workflow_step(
         release_workflow, "Configure the exact Release build"),
+    "Apple Silicon release explicitly enables Tracking GPU":
+        "-DSPECTR_EXPERIMENTAL_TRACKING_GPU=ON" in workflow_step(
+            release_workflow, "Configure the exact Release build"),
+    "Tracking GPU requires Vellum-owned provider provenance": all(term in cmake for term in (
+        "PULP_SDK_UI_FROM_VELLUM", "PULP_GPU_AUDIO_HAS_DAWN_SHARED_IO",
+        "PULP_GPU_AUDIO_SHARED_CONVOLVER_ENABLED", "TARGET Pulp::gpu-audio")),
     "native acceptance build keeps the native editor host": (
         "-DSPECTR_VELLUM_EDITOR_PACKAGE=OFF" in workflow
         and "-B \"$SPECTR_BUILD_DIR\"" in workflow),

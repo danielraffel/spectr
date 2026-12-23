@@ -54,10 +54,9 @@ hop and 32--64 editable bands. More editable bands must not be presented as
 an FFT quality setting, and increasing the FFT size does not require exposing
 more hit targets in the editor.
 
-The shared renderer is currently selected for the `linear_phase` (Mixing)
-path. Tracking remains the low-latency CPU path. This is intentional: the
-first useful GPU opportunity is more parallel work with explicit latency
-budget, not replacing a small CPU operation with a GPU submission.
+Mixing uses the shared spectral renderer when GPU processing is enabled.
+Tracking has a separate minimum-phase convolver and defaults to CPU.
+On supported Apple Silicon builds it offers GPU as an opt-in choice.
 
 The preferred product policy is automatic selection. A future policy can keep
 Tracking on the CPU and select the shared GPU path for Mixing, larger FFT
@@ -67,11 +66,9 @@ GPU output is late or unavailable. The UI should report the selected engine
 and those outcomes; it should not imply that a GPU label guarantees that every
 part of the plugin ran on the GPU.
 
-Forced CPU/GPU selection remains useful for developer A/B runs, but belongs
-behind an experimental control until a real backend mode-setting seam exists.
-The compact status surface may be hidden independently through the GPU stats
-setting. Build information remains the place for provenance and detailed
-diagnostics.
+The CPU/GPU control selects the backend for the active mode. The compact
+status surface may be hidden independently through the GPU stats setting.
+Build information includes provenance and detailed diagnostics.
 
 Native package note: the installed editor executes
 `native-ui/materialized/materialized-document.runtime.json`, not
@@ -91,21 +88,64 @@ step needs both an acoustic reason to exist and realtime evidence: output
 parity, CPU/GPU work time, p99.9 deadline behavior, fallback rate, and the
 effect of simultaneous rendering load.
 
-## GPU processing: a Mixing choice, off by default per instance
+## Apple Silicon Tracking GPU release requirement
+
+Tracking GPU uses the Dawn shared-I/O convolver. Mixing uses its own
+shared renderer. Validate the two modes independently.
+
+The Apple Silicon release configure requires
+`SPECTR_EXPERIMENTAL_TRACKING_GPU=ON` alongside the Vellum editor.
+Pulp v1.305.2 exports the Vellum-owned editor bridge, Dawn shared I/O, and
+the shared convolver. Spectr checks for the shared I/O and convolver
+capabilities exported by the pinned SDK. The diagnostic proof interposes
+the Dawn proc table and cannot
+run inside the Vellum provider. The legacy diagnostic build exercises
+Tracking DSP, including CPU fallback, outside the Vellum editor.
+
+The release gate requires this replacement provenance rule directly in the
+consumer configuration. Tracking GPU is enabled only when the SDK is
+darwin-arm64, serves its editor from Vellum, exports the Dawn shared-I/O
+provider and shared convolver, and supplies the `Pulp::gpu-audio` target.
+The v1.305.2 provenance record reports `shared_convolver: true`,
+`shared_provider: true`, and `exact_provider_proof: false`. The
+Vellum-owned UI requirement and exported provider capability replace the
+retired exact-provider flag. The hosted AU latency test below proves that
+the built plugin selects Tracking GPU and reports/measures 192 samples.
+
+### Local Vellum provider verification
+
+The pinned Pulp v1.305.2 SDK configured Spectr with the Vellum editor and
+Tracking GPU enabled. All four Tracking GPU CTests passed on Apple Silicon. The paced test
+selected GPU output for 255 of 256 quanta at 128-frame host callbacks
+and 202 of 512 at 64 frames. It used aligned CPU fallback during mask
+replacement and transport seeks, then resumed GPU delivery. The largest
+audio residual in this run was below 9 × 10⁻⁸ in sample amplitude.
+
+The standalone, AU, and CLAP also built with test seams disabled.
+The CLAP host restored GPU Tracking from session state, reported 64
+samples in CPU mode and 192 samples in GPU mode, and measured a
+latency-aligned peak difference of 1.79 × 10⁻⁷ in sample amplitude.
+The hosted AU also reported 64 and 192 samples for the CPU and GPU
+Tracking choices, respectively. Both channels measured the reported
+delay at 0% and 100% mix with 128-frame callbacks at 48 kHz.
+The v1.305.2 release SDK exports the shared convolver. The signed
+standalone and AU Tracking GPU probes pass with 192 samples reported and
+measured at 48 kHz with 128-frame callbacks.
+
+## Mixing GPU behavior and latency
 
 GPU processing is a saved, non-automatable session setting that selects
 Mixing's renderer: on, Mixing renders through the shared GPU renderer; off
-(the default), through the CPU linear-phase renderer. Tracking always runs on
-the CPU minimum-phase renderer, and the header chip there is a disabled
-"CPU" readout. In Mixing the chip is the CPU/GPU toggle; Settings > Latency
-carries the same switch with both latency figures. Switching it rebuilds the
+(the default), through the CPU linear-phase renderer. The header chip and
+Settings > Latency expose the Mixing switch and its latency figures.
+Switching it rebuilds the
 renderer through the same path as a Tracking/Mixing switch: one
 latency-changed notification, the new figure reported before the host reads
 it, bounded output, no crossfade.
 
 Reported latency, measured (impulse onset dry, noise cross-correlation peak
 wet, in-process and through the built AU, VST3 and CLAP, at 44.1 and 48 kHz,
-blocks 128 and 512): Tracking 64 samples, Mixing on the CPU 10240 samples
+blocks 128 and 512): CPU Tracking 64 samples, Mixing on the CPU 10240 samples
 (213 ms at 48 kHz), Mixing on the GPU 15360 samples (320 ms at 48 kHz). The
 GPU figure is constant: a block the GPU does not deliver in time is rendered
 by the CPU path at the same alignment, so a fallback never changes the
